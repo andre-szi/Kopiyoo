@@ -33,7 +33,7 @@ export default function AuthPage() {
       if (res.role === 'admin') {
         router.push('/admin'); // Redirect admin directly to Admin Dashboard
       } else {
-        router.push('/dashboard'); // Redirect customer directly to User Dashboard
+        router.push('/'); // Redirect customer directly to Beranda (Home)
       }
     }
   };
@@ -44,7 +44,7 @@ export default function AuthPage() {
       router.push('/admin'); // Open Admin Dashboard directly
     } else {
       login('budi@mahasiswa.id', 'customer123');
-      router.push('/dashboard'); // Open User Dashboard directly
+      router.push('/'); // Open Beranda directly
     }
   };
 

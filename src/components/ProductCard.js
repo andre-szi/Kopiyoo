@@ -31,9 +31,9 @@ export default function ProductCard({ coffee }) {
     }
   };
 
-  const handleQuickAdd = (e) => {
+  const handleOpenDetail = (e) => {
     e.stopPropagation();
-    addToCart(coffee, 'Biji Utuh', 200, 1);
+    setActiveProductModal(coffee);
   };
 
   const handleToggleLike = (e) => {
@@ -75,16 +75,6 @@ export default function ProductCard({ coffee }) {
             background: 'linear-gradient(to top, rgba(10, 9, 7, 0.8) 0%, rgba(10, 9, 7, 0.1) 60%, transparent 100%)'
           }}
         />
-
-        {/* Process & Roast Badges */}
-        <div style={{ position: 'absolute', top: 12, left: 12, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <span className={`badge ${getProcessClass(coffee.process)}`}>
-            {coffee.process}
-          </span>
-          <span className={`badge ${getRoastClass(coffee.roast)}`}>
-            <Flame size={12} /> {coffee.roast}
-          </span>
-        </div>
 
         {/* Wishlist Button */}
         <button
@@ -146,6 +136,16 @@ export default function ProductCard({ coffee }) {
 
       {/* Content Area */}
       <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', flex: 1 }}>
+        {/* Process & Roast Badges (Dipisahkan dari foto agar jelas dan tidak bertumpuk) */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+          <span className={`badge ${getProcessClass(coffee.process)}`}>
+            {coffee.process}
+          </span>
+          <span className={`badge ${getRoastClass(coffee.roast)}`}>
+            <Flame size={12} /> {coffee.roast}
+          </span>
+        </div>
+
         {/* Origin */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#f59e0b', fontSize: '0.78rem', marginBottom: 6 }}>
           <MapPin size={13} />
@@ -225,7 +225,7 @@ export default function ProductCard({ coffee }) {
                 <span>CRUD</span>
               </Link>
               <button
-                onClick={handleQuickAdd}
+                onClick={handleOpenDetail}
                 className="btn btn-primary"
                 style={{
                   padding: '7px 10px',
@@ -240,7 +240,7 @@ export default function ProductCard({ coffee }) {
             </div>
           ) : (
             <button
-              onClick={handleQuickAdd}
+              onClick={handleOpenDetail}
               className="btn btn-primary"
               style={{
                 padding: '8px 14px',

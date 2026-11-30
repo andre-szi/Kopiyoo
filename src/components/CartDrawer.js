@@ -313,16 +313,6 @@ export default function CartDrawer() {
                   <span>Checkout Sekarang</span>
                   <ArrowRight size={18} />
                 </button>
-                <button
-                  onClick={() => {
-                    setIsCartOpen(false);
-                    router.push('/cart');
-                  }}
-                  className="btn btn-secondary btn-sm"
-                  style={{ width: '100%' }}
-                >
-                  Buka Halaman Keranjang Lengkap
-                </button>
               </div>
             </div>
           )}

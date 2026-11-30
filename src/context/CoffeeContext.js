@@ -21,6 +21,7 @@ export function CoffeeProvider({ children }) {
   const [reviews, setReviews] = useState(INITIAL_REVIEWS);
   const [wishlist, setWishlist] = useState([]);
   const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [directBuyItem, setDirectBuyItem] = useState(null);
 
   // UI state
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -51,6 +52,9 @@ export function CoffeeProvider({ children }) {
 
       const savedWishlist = localStorage.getItem('gayo_wishlist');
       if (savedWishlist) setWishlist(JSON.parse(savedWishlist));
+
+      const savedDirect = typeof window !== 'undefined' ? sessionStorage.getItem('gayo_direct_buy') : null;
+      if (savedDirect) setDirectBuyItem(JSON.parse(savedDirect));
     } catch (e) {
       console.warn('LocalStorage not available or corrupted, using defaults');
     }
@@ -237,20 +241,39 @@ export function CoffeeProvider({ children }) {
   const cartTotal = Math.max(0, cartSubtotal - cartDiscount);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
+  // Direct Buy / Beli Sekarang Actions (Terpisah dari Keranjang Utama)
+  const setDirectPurchase = (item) => {
+    setDirectBuyItem(item);
+    if (typeof window !== 'undefined') {
+      try {
+        if (item) {
+          sessionStorage.setItem('gayo_direct_buy', JSON.stringify(item));
+        } else {
+          sessionStorage.removeItem('gayo_direct_buy');
+        }
+      } catch (e) {}
+    }
+  };
+
   // Order Actions
   const createOrder = ({
     shippingAddress,
     courier = 'JNE Reguler',
     shippingCost = 18000,
-    paymentMethod = 'QRIS'
+    paymentMethod = 'QRIS',
+    items = null,
+    isDirect = false
   }) => {
-    if (cart.length === 0) {
-      showToast('Keranjang Anda kosong!', 'error');
+    const orderItems = items || (isDirect && directBuyItem ? [directBuyItem] : cart);
+
+    if (!orderItems || orderItems.length === 0) {
+      showToast('Tidak ada item untuk dipesan!', 'error');
       return null;
     }
 
     const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
-    const finalAmount = cartTotal + shippingCost;
+    const itemsSubtotal = orderItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const finalAmount = itemsSubtotal + shippingCost;
 
     const newOrder = {
       id: orderId,
@@ -261,7 +284,7 @@ export function CoffeeProvider({ children }) {
       shippingAddress: shippingAddress || currentUser?.address || 'Takengon, Aceh Tengah',
       courier,
       shippingCost,
-      items: cart.map(item => ({
+      items: orderItems.map(item => ({
         coffeeId: item.coffeeId,
         name: item.coffee.name,
         grindSize: item.grindSize,
@@ -283,11 +306,11 @@ export function CoffeeProvider({ children }) {
       createdAt: new Date().toISOString()
     };
 
-    // Deduct stocks
+    // Deduct stocks only for ordered items
     const updatedCoffees = coffees.map(c => {
-      const cartItem = cart.find(ci => ci.coffeeId === c.id);
-      if (cartItem) {
-        return { ...c, stock: Math.max(0, c.stock - cartItem.quantity) };
+      const matchItem = orderItems.find(ci => ci.coffeeId === c.id);
+      if (matchItem) {
+        return { ...c, stock: Math.max(0, c.stock - matchItem.quantity) };
       }
       return c;
     });
@@ -299,8 +322,12 @@ export function CoffeeProvider({ children }) {
     setOrders(updatedOrders);
     saveToStorage('gayo_orders', updatedOrders);
 
-    // Clear cart
-    clearCart();
+    // Clear direct buy if this was a direct purchase, otherwise clear cart
+    if (isDirect || items) {
+      setDirectPurchase(null);
+    } else {
+      clearCart();
+    }
     setAppliedCoupon(null);
     showToast(`Pesanan #${orderId} berhasil dibuat! Segera lakukan pembayaran.`);
     return newOrder;
@@ -514,6 +541,8 @@ export function CoffeeProvider({ children }) {
         appliedCoupon,
         applyCouponCode,
         removeCoupon,
+        directBuyItem,
+        setDirectPurchase,
 
         // Orders
         orders,

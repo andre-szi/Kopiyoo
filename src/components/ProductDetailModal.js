@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -15,15 +16,19 @@ import {
   Minus,
   Check,
   Coffee,
-  MessageSquare
+  MessageSquare,
+  Zap
 } from 'lucide-react';
 import { useCoffee } from '@/context/CoffeeContext';
 
 export default function ProductDetailModal() {
+  const router = useRouter();
   const {
     activeProductModal,
     setActiveProductModal,
     addToCart,
+    setDirectPurchase,
+    setIsCartOpen,
     reviews,
     addReview
   } = useCoffee();
@@ -62,8 +67,33 @@ export default function ProductDetailModal() {
   ];
 
   const handleAddToCart = () => {
+    if (coffee.stock <= 0) return;
     addToCart(coffee, selectedGrind, selectedWeight, quantity);
     setActiveProductModal(null);
+  };
+
+  const handleBuyNow = () => {
+    if (coffee.stock <= 0) return;
+    const directItem = {
+      id: `direct_${Date.now()}`,
+      coffeeId: coffee.id,
+      coffee: {
+        id: coffee.id,
+        name: coffee.name,
+        image: coffee.image,
+        origin: coffee.origin,
+        process: coffee.process,
+        roast: coffee.roast
+      },
+      grindSize: selectedGrind,
+      weight: selectedWeight,
+      quantity: quantity,
+      price: unitPrice
+    };
+    setDirectPurchase(directItem);
+    setActiveProductModal(null);
+    if (setIsCartOpen) setIsCartOpen(false);
+    router.push('/checkout');
   };
 
   const handleReviewSubmit = (e) => {
@@ -288,54 +318,106 @@ export default function ProductDetailModal() {
                     </div>
                   </div>
 
-                  {/* Price & Quantity & Submit */}
+                  {/* Price, Quantity, & Action Buttons */}
                   <div
                     style={{
                       marginTop: 'auto',
                       paddingTop: 16,
                       borderTop: '1px solid rgba(255, 255, 255, 0.1)',
                       display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 16
+                      flexDirection: 'column',
+                      gap: 14
                     }}
                   >
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>Total Harga:</div>
-                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f59e0b' }}>
-                        Rp{totalPrice.toLocaleString('id-ID')}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 12
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>Total Harga:</div>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f59e0b' }}>
+                          Rp{totalPrice.toLocaleString('id-ID')}
+                        </div>
+                      </div>
+
+                      {/* Quantity controls */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          borderRadius: 10,
+                          padding: '4px 10px',
+                          border: '1px solid rgba(255, 255, 255, 0.08)'
+                        }}
+                      >
+                        <button
+                          onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                          style={{ color: '#d1c7bc', padding: 4, cursor: quantity > 1 ? 'pointer' : 'not-allowed' }}
+                          disabled={quantity <= 1}
+                          title="Kurangi jumlah"
+                        >
+                          <Minus size={16} />
+                        </button>
+                        <span style={{ fontWeight: 700, minWidth: 28, textAlign: 'center', fontSize: '0.95rem' }}>
+                          {quantity}
+                        </span>
+                        <button
+                          onClick={() => setQuantity(Math.min(coffee.stock, quantity + 1))}
+                          style={{ color: '#d1c7bc', padding: 4, cursor: quantity < coffee.stock ? 'pointer' : 'not-allowed' }}
+                          disabled={quantity >= coffee.stock}
+                          title="Tambah jumlah"
+                        >
+                          <Plus size={16} />
+                        </button>
                       </div>
                     </div>
 
-                    {/* Quantity controls */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255, 255, 255, 0.05)', borderRadius: 10, padding: '4px 8px' }}>
+                    {/* Action Buttons: Tambah ke Keranjang & Beli Sekarang */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                       <button
-                        onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                        style={{ color: '#d1c7bc', padding: 4 }}
-                        disabled={quantity <= 1}
+                        onClick={handleAddToCart}
+                        className="btn btn-secondary"
+                        disabled={coffee.stock <= 0}
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 12,
+                          gap: 8,
+                          fontSize: '0.86rem',
+                          fontWeight: 700,
+                          justifyContent: 'center',
+                          border: '1.5px solid rgba(245, 158, 11, 0.4)',
+                          color: '#fbbf24',
+                          background: 'rgba(245, 158, 11, 0.08)'
+                        }}
                       >
-                        <Minus size={16} />
+                        <ShoppingBag size={17} />
+                        <span>Tambah ke Keranjang</span>
                       </button>
-                      <span style={{ fontWeight: 700, minWidth: 24, textAlign: 'center' }}>{quantity}</span>
+
                       <button
-                        onClick={() => setQuantity(Math.min(coffee.stock, quantity + 1))}
-                        style={{ color: '#d1c7bc', padding: 4 }}
-                        disabled={quantity >= coffee.stock}
+                        onClick={handleBuyNow}
+                        className="btn btn-primary"
+                        disabled={coffee.stock <= 0}
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 12,
+                          gap: 8,
+                          fontSize: '0.86rem',
+                          fontWeight: 700,
+                          justifyContent: 'center'
+                        }}
                       >
-                        <Plus size={16} />
+                        <Zap size={17} />
+                        <span>{coffee.stock > 0 ? 'Beli Sekarang' : 'Stok Habis'}</span>
                       </button>
                     </div>
-
-                    <button
-                      onClick={handleAddToCart}
-                      className="btn btn-primary"
-                      disabled={coffee.stock <= 0}
-                      style={{ flex: 1, minWidth: 160 }}
-                    >
-                      <ShoppingBag size={18} />
-                      <span>{coffee.stock > 0 ? 'Tambah ke Keranjang' : 'Stok Habis'}</span>
-                    </button>
                   </div>
                 </>
               ) : (

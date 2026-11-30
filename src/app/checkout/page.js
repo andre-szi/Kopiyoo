@@ -27,7 +27,8 @@ export default function CheckoutPage() {
     cartTotal,
     currentUser,
     createOrder,
-    appliedCoupon
+    appliedCoupon,
+    directBuyItem
   } = useCoffee();
 
   // Protect checkout - only logged in customers
@@ -89,13 +90,19 @@ export default function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
 
+  const isDirect = Boolean(directBuyItem);
+  const checkoutItems = isDirect ? [directBuyItem] : cart;
+  const itemsSubtotal = isDirect
+    ? (directBuyItem.price * directBuyItem.quantity)
+    : cartTotal;
+
   const selectedCourierObj = courierOptions.find(c => c.id === selectedCourier) || courierOptions[0];
-  const shippingCost = cart.length > 0 ? selectedCourierObj.cost : 0;
-  const grandTotal = cartTotal + shippingCost;
+  const shippingCost = checkoutItems.length > 0 ? selectedCourierObj.cost : 0;
+  const grandTotal = itemsSubtotal + shippingCost;
 
   const handlePlaceOrder = (e) => {
     e.preventDefault();
-    if (cart.length === 0) {
+    if (checkoutItems.length === 0) {
       router.push('/marketplace');
       return;
     }
@@ -108,7 +115,9 @@ export default function CheckoutPage() {
         shippingAddress: fullAddress,
         courier: selectedCourier,
         shippingCost,
-        paymentMethod
+        paymentMethod,
+        items: checkoutItems,
+        isDirect
       });
 
       setIsSubmitting(false);
@@ -128,12 +137,12 @@ export default function CheckoutPage() {
         </p>
       </div>
 
-      {cart.length === 0 && !completedOrder ? (
+      {checkoutItems.length === 0 && !completedOrder ? (
         <div className="glass-panel" style={{ padding: '60px 20px', textAlign: 'center', maxWidth: 450, margin: '40px auto' }}>
           <Coffee size={40} color="#f59e0b" style={{ margin: '0 auto 16px' }} />
-          <h3 style={{ color: '#fcf9f2', marginBottom: 8 }}>Keranjang Kosong</h3>
+          <h3 style={{ color: '#fcf9f2', marginBottom: 8 }}>Tidak Ada Item untuk Dipesan</h3>
           <p style={{ color: '#9ca3af', fontSize: '0.9rem', marginBottom: 20 }}>
-            Silakan masukkan biji kopi ke keranjang terlebih dahulu sebelum melakukan checkout.
+            Silakan pilih biji kopi di katalog atau masukkan ke keranjang terlebih dahulu.
           </p>
           <button onClick={() => router.push('/marketplace')} className="btn btn-primary btn-sm">
             Kembali ke Marketplace
@@ -322,13 +331,20 @@ export default function CheckoutPage() {
                 border: '1px solid rgba(217, 119, 6, 0.25)'
               }}
             >
-              <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#fcf9f2', marginBottom: 16, borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: 12 }}>
-                Item yang Dipesan ({cart.length})
-              </h3>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: 12 }}>
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#fcf9f2', margin: 0 }}>
+                  Item yang Dipesan ({checkoutItems.length})
+                </h3>
+                {isDirect && (
+                  <span style={{ fontSize: '0.72rem', padding: '3px 9px', borderRadius: 12, background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.45)', fontWeight: 700 }}>
+                    ⚡ Beli Langsung
+                  </span>
+                )}
+              </div>
 
               {/* Items List Mini */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 220, overflowY: 'auto', marginBottom: 18, paddingRight: 4 }}>
-                {cart.map(item => (
+                {checkoutItems.map(item => (
                   <div key={item.id} style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: '0.85rem' }}>
                     <div style={{ position: 'relative', width: 44, height: 44, borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
                       <Image
@@ -357,7 +373,7 @@ export default function CheckoutPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.88rem', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: 14, marginBottom: 18 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9ca3af' }}>
                   <span>Subtotal Kopi</span>
-                  <span>Rp{cartTotal.toLocaleString('id-ID')}</span>
+                  <span>Rp{itemsSubtotal.toLocaleString('id-ID')}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9ca3af' }}>
                   <span>Ongkos Kirim ({selectedCourier.split(' ')[0]})</span>

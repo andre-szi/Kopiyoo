@@ -45,60 +45,8 @@ export default function HomePage() {
     }
   };
 
-  // Show welcome message for guests
-  const isGuest = !currentUser;
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 100, paddingBottom: 60 }}>
-      {/* Guest Welcome Banner */}
-      {isGuest && (
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          style={{
-            position: 'sticky',
-            top: 'var(--nav-height)',
-            zIndex: 50,
-            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.95) 0%, rgba(217, 119, 6, 0.98) 100%)',
-            padding: '14px 24px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.5)',
-            borderBottom: '2px solid rgba(180, 83, 9, 0.5)'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Sparkles size={20} color="#120e09" />
-            <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#120e09' }}>
-              Selamat datang! Login untuk menikmati pengalaman berbelanja kopi yang lebih personal
-            </span>
-          </div>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <Link
-              href="/auth"
-              style={{
-                padding: '6px 16px',
-                background: '#120e09',
-                color: '#fbbf24',
-                borderRadius: 8,
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                textDecoration: 'none'
-              }}
-            >
-              <User size={16} />
-              <span>Login / Daftar</span>
-            </Link>
-          </div>
-        </motion.div>
-      )}
-      
       {/* 1. ENHANCED HERO SECTION */}
       <section style={{ position: 'relative', minHeight: '90vh', display: 'flex', alignItems: 'center', paddingTop: 60, overflow: 'hidden' }}>
         {/* Enhanced Glow ambient background effects */}
