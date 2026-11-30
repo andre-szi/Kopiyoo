@@ -1,17 +1,19 @@
 {
-  "name": "frontend",
-  "version": "0.1.0",
+  "name": "kopiyoo",
+  "version": "1.0.0",
   "private": true,
+  "description": "Sistem Informasi Marketplace dan Pemesanan Kopi Gayo Berbasis Web",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start"
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:all": "concurrently \"npm run dev:frontend\" \"npm run dev:backend\""
   },
-  "dependencies": {
-    "framer-motion": "^14.0.0",
-    "lucide-react": "^1.52.0",
-    "next": "16.3.8",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andre-szi/Kopiyoo.git"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "concurrently": "^10.0.7"
   }
 }
