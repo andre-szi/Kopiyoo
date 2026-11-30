@@ -6,9 +6,9 @@ const registerSchema = z.object({
     name: z.string().min(2, 'Nama minimal 2 karakter'),
     email: z.string().email('Format email tidak valid'),
     password: z.string().min(6, 'Password minimal 6 karakter'),
-    phone: z.string().optional(),
-    address: z.string().optional(),
-    avatar: z.string().url('URL avatar tidak valid').optional()
+    phone: z.string().optional().or(z.literal('')),
+    address: z.string().optional().or(z.literal('')),
+    avatar: z.string().url('URL avatar tidak valid').optional().or(z.literal(''))
   })
 });
 
@@ -22,9 +22,9 @@ const loginSchema = z.object({
 const updateProfileSchema = z.object({
   body: z.object({
     name: z.string().min(2, 'Nama minimal 2 karakter').optional(),
-    phone: z.string().optional(),
-    address: z.string().optional(),
-    avatar: z.string().url('URL avatar tidak valid').optional()
+    phone: z.string().optional().or(z.literal('')),
+    address: z.string().optional().or(z.literal('')),
+    avatar: z.string().url('URL avatar tidak valid').optional().or(z.literal(''))
   })
 });
 

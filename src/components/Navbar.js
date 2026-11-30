@@ -362,11 +362,7 @@ export default function Navbar() {
                     onClick={() => {
                       setProfileDropdownOpen(false);
                       logout();
-                      if (isAdmin) {
-                        window.location.href = '/admin/login';
-                      } else {
-                        window.location.href = '/';
-                      }
+                      window.location.href = '/auth';
                     }}
                     style={{
                       display: 'flex',
@@ -478,7 +474,7 @@ export default function Navbar() {
                 onClick={() => {
                   setMobileMenuOpen(false);
                   logout();
-                  window.location.href = '/admin/login';
+                  window.location.href = '/auth';
                 }}
                 className="btn btn-danger btn-sm"
                 style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
@@ -528,7 +524,7 @@ export default function Navbar() {
                 onClick={() => {
                   setMobileMenuOpen(false);
                   logout();
-                  window.location.href = '/';
+                  window.location.href = '/auth';
                 }}
                 className="btn btn-secondary btn-sm"
                 style={{ width: '100%', justifyContent: 'center', marginTop: 8, color: '#fca5a5' }}

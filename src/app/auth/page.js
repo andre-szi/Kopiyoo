@@ -3,18 +3,20 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Coffee, ShieldCheck, User, ArrowRight, Lock, Mail, Phone, MapPin, Sparkles } from 'lucide-react';
+import { Coffee, ShieldCheck, User, ArrowRight, Lock, Mail, Phone, MapPin, Sparkles, AlertCircle } from 'lucide-react';
 import { useCoffee } from '@/context/CoffeeContext';
 
 export default function AuthPage() {
   const router = useRouter();
-  const { login, currentUser } = useCoffee();
+  const { login, register, currentUser } = useCoffee();
 
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   // Check if opened with ?mode=register
   useEffect(() => {
@@ -26,25 +28,96 @@ export default function AuthPage() {
     }
   }, []);
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const res = login(email, password);
-    if (res.success) {
-      if (res.role === 'admin') {
-        router.push('/admin'); // Redirect admin directly to Admin Dashboard
+  // Redirect if already logged in
+  useEffect(() => {
+    if (currentUser) {
+      if (currentUser.role === 'admin') {
+        router.push('/admin');
       } else {
-        router.push('/'); // Redirect customer directly to Beranda (Home)
+        router.push('/dashboard');
       }
+    }
+  }, [currentUser, router]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMessage('');
+    setIsLoading(true);
+
+    try {
+      if (isRegister) {
+        if (!name || name.trim().length < 2) {
+          setErrorMessage('Nama lengkap minimal 2 karakter.');
+          setIsLoading(false);
+          return;
+        }
+
+        if (!password || password.length < 6) {
+          setErrorMessage('Kata sandi minimal 6 karakter.');
+          setIsLoading(false);
+          return;
+        }
+
+        const res = await register({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          phone: phone.trim()
+        });
+
+        setIsLoading(false);
+        if (res.success) {
+          if (res.role === 'admin') {
+            router.push('/admin');
+          } else {
+            router.push('/dashboard');
+          }
+        } else {
+          setErrorMessage(res.message || 'Pendaftaran gagal. Periksa kembali data Anda.');
+        }
+      } else {
+        const res = await login(email.trim(), password);
+        setIsLoading(false);
+        if (res.success) {
+          if (res.role === 'admin') {
+            router.push('/admin');
+          } else {
+            router.push('/dashboard');
+          }
+        } else {
+          setErrorMessage(res.message || 'Email atau kata sandi tidak sesuai.');
+        }
+      }
+    } catch (err) {
+      setIsLoading(false);
+      setErrorMessage('Terjadi kesalahan saat memproses permintaan autentikasi.');
     }
   };
 
-  const handleQuickLogin = (role) => {
-    if (role === 'admin') {
-      login('admin@kopigayo.id', 'admin123');
-      router.push('/admin'); // Open Admin Dashboard directly
-    } else {
-      login('budi@mahasiswa.id', 'customer123');
-      router.push('/'); // Open Beranda directly
+  const handleQuickLogin = async (role) => {
+    setErrorMessage('');
+    setIsLoading(true);
+    try {
+      if (role === 'admin') {
+        const res = await login('admin@kopigayo.id', 'admin123');
+        setIsLoading(false);
+        if (res.success) {
+          router.push('/admin');
+        } else {
+          setErrorMessage(res.message || 'Login admin gagal.');
+        }
+      } else {
+        const res = await login('budi@mahasiswa.id', 'customer123');
+        setIsLoading(false);
+        if (res.success) {
+          router.push('/dashboard');
+        } else {
+          setErrorMessage(res.message || 'Login demo customer gagal.');
+        }
+      }
+    } catch (err) {
+      setIsLoading(false);
+      setErrorMessage('Gagal menghubungi server autentikasi.');
     }
   };
 
@@ -159,21 +232,59 @@ export default function AuthPage() {
           </div>
         </div>
 
+        {/* Error Alert Message */}
+        {errorMessage && (
+          <div
+            style={{
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: 'rgba(239, 68, 68, 0.15)',
+              border: '1px solid rgba(239, 68, 68, 0.4)',
+              color: '#fca5a5',
+              fontSize: '0.85rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              marginBottom: 20
+            }}
+          >
+            <AlertCircle size={18} color="#ef4444" style={{ flexShrink: 0 }} />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
         {/* Standard Form */}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {isRegister && (
-            <div>
-              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#d1c7bc', display: 'block', marginBottom: 6 }}>
-                Nama Lengkap:
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Contoh: Budi Santoso"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
+            <>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#d1c7bc', display: 'block', marginBottom: 6 }}>
+                  Nama Lengkap:
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Masukkan nama lengkap Anda"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (errorMessage) setErrorMessage('');
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#d1c7bc', display: 'block', marginBottom: 6 }}>
+                  Nomor Telepon / WhatsApp (Opsional):
+                </label>
+                <input
+                  type="tel"
+                  placeholder="081234567890"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+            </>
           )}
 
           <div>
@@ -185,25 +296,36 @@ export default function AuthPage() {
               required
               placeholder="nama@email.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errorMessage) setErrorMessage('');
+              }}
             />
           </div>
 
           <div>
             <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#d1c7bc', display: 'block', marginBottom: 6 }}>
-              Kata Sandi:
+              Kata Sandi (Minimal 6 Karakter):
             </label>
             <input
               type="password"
               required
               placeholder="••••••••"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (errorMessage) setErrorMessage('');
+              }}
             />
           </div>
 
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }}>
-            <span>{isRegister ? 'Daftar Sekarang' : 'Masuk Sekarang'}</span>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: '100%', marginTop: 8 }}
+            disabled={isLoading}
+          >
+            <span>{isLoading ? 'Memproses...' : (isRegister ? 'Daftar Sekarang' : 'Masuk Sekarang')}</span>
             <ArrowRight size={18} />
           </button>
         </form>
@@ -214,7 +336,11 @@ export default function AuthPage() {
             <span>
               Sudah memiliki akun?{' '}
               <button
-                onClick={() => setIsRegister(false)}
+                type="button"
+                onClick={() => {
+                  setIsRegister(false);
+                  setErrorMessage('');
+                }}
                 style={{ color: '#f59e0b', fontWeight: 700, cursor: 'pointer' }}
               >
                 Masuk di sini
@@ -224,7 +350,11 @@ export default function AuthPage() {
             <span>
               Belum memiliki akun?{' '}
               <button
-                onClick={() => setIsRegister(true)}
+                type="button"
+                onClick={() => {
+                  setIsRegister(true);
+                  setErrorMessage('');
+                }}
                 style={{ color: '#f59e0b', fontWeight: 700, cursor: 'pointer' }}
               >
                 Daftar akun customer

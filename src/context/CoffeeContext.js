@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { API_BASE_URL } from '../utils/api';
 import {
   INITIAL_CATEGORIES,
   INITIAL_COFFEES,
@@ -14,6 +15,8 @@ const CoffeeContext = createContext(null);
 export function CoffeeProvider({ children }) {
   // Initialize state with default data or localStorage fallback
   const [currentUser, setCurrentUser] = useState(null); // Start with no user logged in
+  const [token, setToken] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [coffees, setCoffees] = useState(INITIAL_COFFEES);
   const [categories, setCategories] = useState(INITIAL_CATEGORIES);
   const [cart, setCart] = useState([]);
@@ -29,11 +32,49 @@ export function CoffeeProvider({ children }) {
   const [isOopModalOpen, setIsOopModalOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
 
-  // Hydrate from localStorage once mounted
+  // Hydrate from localStorage once mounted and validate session with backend
   useEffect(() => {
+    let isMounted = true;
+
     try {
       const savedUser = localStorage.getItem('gayo_user');
+      const savedToken = localStorage.getItem('gayo_token') || localStorage.getItem('token');
+
       if (savedUser) setCurrentUser(JSON.parse(savedUser));
+      if (savedToken) setToken(savedToken);
+
+      // Verify token with backend if token exists
+      if (savedToken) {
+        fetch(`${API_BASE_URL}/auth/me`, {
+          headers: {
+            'Authorization': `Bearer ${savedToken}`
+          }
+        })
+          .then(res => res.json())
+          .then(data => {
+            if (!isMounted) return;
+            if (data.success && data.data) {
+              setCurrentUser(data.data);
+              localStorage.setItem('gayo_user', JSON.stringify(data.data));
+            } else if (data.message && data.message.toLowerCase().includes('token')) {
+              // Token expired or invalid, reset credentials
+              setCurrentUser(null);
+              setToken(null);
+              localStorage.removeItem('gayo_user');
+              localStorage.removeItem('gayo_token');
+              localStorage.removeItem('token');
+              localStorage.removeItem('gayo_admin_session');
+            }
+          })
+          .catch(err => {
+            console.warn('Backend server not reachable for session verification, fallback to cached state', err);
+          })
+          .finally(() => {
+            if (isMounted) setAuthLoading(false);
+          });
+      } else {
+        setAuthLoading(false);
+      }
 
       const savedCoffees = localStorage.getItem('gayo_coffees');
       if (savedCoffees) setCoffees(JSON.parse(savedCoffees));
@@ -56,8 +97,13 @@ export function CoffeeProvider({ children }) {
       const savedDirect = typeof window !== 'undefined' ? sessionStorage.getItem('gayo_direct_buy') : null;
       if (savedDirect) setDirectBuyItem(JSON.parse(savedDirect));
     } catch (e) {
-      console.warn('LocalStorage not available or corrupted, using defaults');
+      console.warn('LocalStorage not available or corrupted, using defaults', e);
+      setAuthLoading(false);
     }
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Save changes to localStorage
@@ -80,61 +126,123 @@ export function CoffeeProvider({ children }) {
 
   // User / Auth actions
   const switchRole = (targetRole) => {
-    // Only allow switching if already logged in and not switching to admin
     if (targetRole === 'admin') {
       showToast('Silakan login sebagai admin melalui halaman login admin', 'error');
       return;
     }
-    
-    const target = INITIAL_USERS.find(u => u.role === targetRole) || {
-      id: `user-${targetRole}`,
-      name: 'Budi Santoso (Customer)',
-      email: 'budi@mahasiswa.id',
-      role: 'customer',
-      phone: '0812-3456-7890',
-      address: 'Jl. Merdeka No. 12, Takengon'
-    };
-    setCurrentUser(target);
-    saveToStorage('gayo_user', target);
-    showToast(`Beralih peran sebagai: ${target.role.toUpperCase()}`, 'info');
+    showToast('Silakan gunakan form login atau daftar akun untuk mengganti akun pengguna.', 'info');
   };
 
-  const login = (email, password) => {
-    // Admin login validation
-    if (email === 'admin@kopigayo.id' && password === 'admin123') {
-      const admin = INITIAL_USERS[0];
-      setCurrentUser(admin);
-      saveToStorage('gayo_user', admin);
-      saveToStorage('gayo_admin_session', { 
-        loggedIn: true, 
-        timestamp: Date.now() 
+  // Real backend Login
+  const login = async (email, password) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
       });
-      showToast(`Selamat datang kembali, ${admin.name}!`);
-      return { success: true, role: 'admin' };
-    } 
-    // Customer login (simplified)
-    else if (email && password) {
-      const customer = {
-        ...INITIAL_USERS[1],
-        email: email
-      };
-      setCurrentUser(customer);
-      saveToStorage('gayo_user', customer);
-      showToast(`Selamat datang kembali, ${customer.name}!`);
-      return { success: true, role: 'customer' };
-    } else {
-      showToast('Email atau password tidak valid!', 'error');
-      return { success: false };
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        const errorMsg = data.message || 'Email atau password tidak sesuai.';
+        showToast(errorMsg, 'error');
+        return { success: false, message: errorMsg, errors: data.errors };
+      }
+
+      const { user, token: jwtToken } = data.data;
+      setCurrentUser(user);
+      setToken(jwtToken);
+      saveToStorage('gayo_user', user);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('gayo_token', jwtToken);
+        localStorage.setItem('token', jwtToken);
+      }
+
+      if (user.role === 'admin') {
+        saveToStorage('gayo_admin_session', {
+          loggedIn: true,
+          timestamp: Date.now()
+        });
+      }
+
+      showToast(`Selamat datang kembali, ${user.name}!`);
+      return { success: true, role: user.role, user, token: jwtToken };
+    } catch (err) {
+      console.error('Login error:', err);
+      const errorMsg = 'Gagal terhubung ke server backend (http://localhost:5000). Pastikan server backend sedang berjalan.';
+      showToast(errorMsg, 'error');
+      return { success: false, message: errorMsg };
+    }
+  };
+
+  // Real backend Register
+  const register = async ({ name, email, password, phone = '', address = '' }) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password, phone, address })
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        let errorMsg = data.message || 'Registrasi gagal.';
+        if (data.errors && Array.isArray(data.errors) && data.errors.length > 0) {
+          errorMsg = data.errors.map(e => e.message).join(', ');
+        }
+        showToast(errorMsg, 'error');
+        return { success: false, message: errorMsg, errors: data.errors };
+      }
+
+      const { user, token: jwtToken } = data.data;
+      setCurrentUser(user);
+      setToken(jwtToken);
+      saveToStorage('gayo_user', user);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('gayo_token', jwtToken);
+        localStorage.setItem('token', jwtToken);
+      }
+
+      showToast(`Selamat datang, ${user.name}! Akun Anda berhasil terdaftar.`);
+      return { success: true, role: user.role, user, token: jwtToken };
+    } catch (err) {
+      console.error('Register error:', err);
+      const errorMsg = 'Gagal terhubung ke server backend (http://localhost:5000). Pastikan server backend sedang berjalan.';
+      showToast(errorMsg, 'error');
+      return { success: false, message: errorMsg };
     }
   };
 
   const logout = () => {
     setCurrentUser(null);
+    setToken(null);
     try {
       localStorage.removeItem('gayo_user');
+      localStorage.removeItem('gayo_token');
+      localStorage.removeItem('token');
       localStorage.removeItem('gayo_admin_session');
     } catch (e) {}
     showToast('Anda telah berhasil keluar akun.', 'info');
+  };
+
+  const fetchCurrentUser = async (customToken) => {
+    const t = customToken || token || (typeof window !== 'undefined' ? (localStorage.getItem('gayo_token') || localStorage.getItem('token')) : null);
+    if (!t) return null;
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/me`, {
+        headers: { 'Authorization': `Bearer ${t}` }
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.data) {
+        setCurrentUser(data.data);
+        saveToStorage('gayo_user', data.data);
+        return data.data;
+      }
+      return null;
+    } catch (e) {
+      console.warn('Failed to fetch current user from backend:', e);
+      return currentUser;
+    }
   };
 
   const isAdminAuthenticated = () => {
@@ -510,10 +618,15 @@ export function CoffeeProvider({ children }) {
       value={{
         // Auth & User
         currentUser,
+        token,
+        authLoading,
         switchRole,
         login,
+        register,
         logout,
+        fetchCurrentUser,
         isAdminAuthenticated,
+        API_BASE_URL,
 
         // Coffees
         coffees,

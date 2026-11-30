@@ -39,12 +39,12 @@ export default function AdminLoginPage() {
     // Simulate login delay
     await new Promise(resolve => setTimeout(resolve, 800));
 
-    const result = login(formData.email, formData.password);
+    const result = await login(formData.email, formData.password);
     
     if (result.success && result.role === 'admin') {
       router.push('/admin');
     } else {
-      setError('Email atau password salah! Gunakan: admin@kopigayo.id / admin123');
+      setError(result.message || 'Email atau password salah! Gunakan: admin@kopigayo.id / admin123');
       setIsLoading(false);
     }
   };

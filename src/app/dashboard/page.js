@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Coffee,
@@ -20,15 +21,23 @@ import {
   Truck,
   Copy,
   Check,
-  Eye
+  Eye,
+  LogOut,
+  Mail,
+  Phone,
+  MapPin
 } from 'lucide-react';
 import { useCoffee } from '@/context/CoffeeContext';
 
 export default function UserDashboardPage() {
+  const router = useRouter();
   const {
     coffees,
     categories,
     currentUser,
+    token,
+    authLoading,
+    logout,
     orders,
     cart,
     cartCount,
@@ -40,13 +49,39 @@ export default function UserDashboardPage() {
   // Coupon state
   const [copiedCoupon, setCopiedCoupon] = useState(null);
 
-  // Customer statistics
-  const userOrders = orders;
+  // Protected route check: if not loading and not logged in, redirect to /auth
+  useEffect(() => {
+    if (!authLoading) {
+      const savedToken = typeof window !== 'undefined'
+        ? (localStorage.getItem('gayo_token') || localStorage.getItem('token'))
+        : null;
+      const savedUser = typeof window !== 'undefined'
+        ? localStorage.getItem('gayo_user')
+        : null;
+
+      if (!currentUser && !savedToken && !savedUser) {
+        router.push('/auth');
+      }
+    }
+  }, [authLoading, currentUser, router]);
+
+  // Dynamic user-specific statistics
+  const userOrders = orders.filter(o =>
+    currentUser && (
+      o.userId === currentUser.id ||
+      o.customerEmail === currentUser.email ||
+      o.customerName === currentUser.name
+    )
+  );
+
   const activeOrders = userOrders.filter(o => o.status !== 'Selesai');
   const completedOrders = userOrders.filter(o => o.status === 'Selesai');
   const totalSpent = userOrders
-    .filter(o => o.payment.status === 'Paid')
-    .reduce((sum, o) => sum + o.totalAmount, 0);
+    .filter(o => o.payment?.status === 'Paid')
+    .reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+
+  // Dynamic loyalty points: 1 point per Rp100 spent (or 0 for new user)
+  const loyaltyPoints = Math.floor(totalSpent / 100);
 
   const handleCopyCoupon = (code) => {
     navigator.clipboard?.writeText(code);
@@ -54,6 +89,41 @@ export default function UserDashboardPage() {
     showToast(`Kode kupon ${code} berhasil disalin!`);
     setTimeout(() => setCopiedCoupon(null), 2500);
   };
+
+  const handleLogout = () => {
+    logout();
+    router.push('/auth');
+  };
+
+  // Loading state while checking authentication
+  if (authLoading && !currentUser) {
+    return (
+      <div className="container" style={{ minHeight: '65vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16 }}>
+        <div
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: '50%',
+            border: '3px solid rgba(245, 158, 11, 0.2)',
+            borderTopColor: '#f59e0b',
+            animation: 'spin 1s linear infinite'
+          }}
+        />
+        <p style={{ color: '#9ca3af', fontSize: '0.95rem' }}>Memuat data akun Anda...</p>
+        <style jsx>{`
+          @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+          }
+        `}</style>
+      </div>
+    );
+  }
+
+  // If not logged in after loading, don't show blank/dummy content (redirect is executing)
+  if (!currentUser && !authLoading) {
+    return null;
+  }
 
   const isGuest = !currentUser || currentUser.role !== 'customer';
 
@@ -113,60 +183,6 @@ export default function UserDashboardPage() {
             >
               <ShieldAlert size={14} />
               <span>Kembali ke Dashboard Admin</span>
-            </Link>
-          </div>
-        </div>
-      ) : isGuest ? (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-            padding: '12px 20px',
-            borderRadius: 14,
-            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.08) 100%)',
-            border: '1px solid rgba(245, 158, 11, 0.35)',
-            color: '#fef3c7',
-            fontSize: '0.86rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 8,
-                background: '#f59e0b',
-                color: '#120e09',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 800
-              }}
-            >
-              👤
-            </div>
-            <div>
-              <strong>Dashboard Pelanggan (User Portal)</strong>
-              <span style={{ color: '#d1c7bc', marginLeft: 8 }}>
-                Masuk ke akun pelanggan untuk melihat pelacakan pesanan, riwayat belanja, dan kupon diskon.
-              </span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 10 }}>
-            <Link
-              href="/auth"
-              className="btn btn-primary btn-sm"
-              style={{
-                padding: '6px 16px',
-                fontSize: '0.82rem'
-              }}
-            >
-              <User size={14} />
-              <span>Login Akun Pelanggan</span>
             </Link>
           </div>
         </div>
@@ -257,13 +273,13 @@ export default function UserDashboardPage() {
                 boxShadow: '0 6px 20px rgba(245, 158, 11, 0.4)'
               }}
             >
-              {currentUser?.name ? currentUser.name.charAt(0) : 'U'}
+              {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
             </div>
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <h1 className="font-serif" style={{ fontSize: '1.85rem', color: '#fcf9f2', margin: 0 }}>
-                  Selamat Datang, {currentUser?.name || 'Pecinta Kopi Gayo'}!
+                  Selamat Datang, {currentUser?.name || 'Pelanggan'}!
                 </h1>
                 <span
                   style={{
@@ -280,11 +296,11 @@ export default function UserDashboardPage() {
                     gap: 4
                   }}
                 >
-                  <Sparkles size={12} /> Member Gold
+                  <Sparkles size={12} /> {currentUser?.role === 'admin' ? 'Administrator' : 'Customer Terverifikasi'}
                 </span>
               </div>
               <p style={{ color: '#d1c7bc', fontSize: '0.92rem', marginTop: 6, marginBottom: 0 }}>
-                {currentUser?.email || 'Tamu / Customer Eksklusif'} • Pantau pesanan Anda dan nikmati seduhan biji kopi Gayo kualitas specialty terbaik.
+                {currentUser?.email} • Pantau pesanan Anda dan nikmati seduhan biji kopi Gayo kualitas specialty terbaik.
               </p>
             </div>
           </div>
@@ -307,6 +323,20 @@ export default function UserDashboardPage() {
               <Clock size={16} />
               <span>Riwayat Pesanan</span>
             </Link>
+            <button
+              onClick={handleLogout}
+              className="btn btn-secondary btn-sm"
+              style={{
+                padding: '9px 16px',
+                gap: 8,
+                color: '#fca5a5',
+                borderColor: 'rgba(239, 68, 68, 0.35)',
+                background: 'rgba(239, 68, 68, 0.08)'
+              }}
+            >
+              <LogOut size={16} />
+              <span>Keluar</span>
+            </button>
           </div>
         </div>
 
@@ -335,10 +365,10 @@ export default function UserDashboardPage() {
               <Sparkles size={16} color="#fbbf24" />
             </div>
             <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#fbbf24' }}>
-              1,450 Pts
+              {loyaltyPoints.toLocaleString('id-ID')} Pts
             </div>
             <div style={{ fontSize: '0.75rem', color: '#d1c7bc', marginTop: 4 }}>
-              Setara diskon Rp14.500
+              Setara diskon Rp{loyaltyPoints.toLocaleString('id-ID')}
             </div>
           </div>
 
@@ -359,7 +389,7 @@ export default function UserDashboardPage() {
               Rp{totalSpent.toLocaleString('id-ID')}
             </div>
             <div style={{ fontSize: '0.75rem', color: '#d1c7bc', marginTop: 4 }}>
-              Dari pesanan terverifikasi
+              {userOrders.length > 0 ? `${completedOrders.length} pesanan selesai` : 'Belum ada transaksi selesai'}
             </div>
           </div>
 

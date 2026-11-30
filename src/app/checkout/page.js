@@ -43,9 +43,9 @@ export default function CheckoutPage() {
   }
 
   // Form Fields
-  const [recipientName, setRecipientName] = useState(currentUser?.name || 'Budi Santoso');
-  const [recipientPhone, setRecipientPhone] = useState(currentUser?.phone || '0813-1234-5678');
-  const [shippingAddress, setShippingAddress] = useState(currentUser?.address || 'Jl. Melati No. 18, Kebayoran Baru, Jakarta Selatan, DKI Jakarta 12160');
+  const [recipientName, setRecipientName] = useState(currentUser?.name || '');
+  const [recipientPhone, setRecipientPhone] = useState(currentUser?.phone || '');
+  const [shippingAddress, setShippingAddress] = useState(currentUser?.address || '');
   const [cityNote, setCityNote] = useState('Aceh Tengah / Pengiriman Domestik Seluruh Indonesia');
   const [notes, setNotes] = useState('');
 
