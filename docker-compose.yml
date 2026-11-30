@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: kopiyoo-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: kopiyoo_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - kopiyoo_pgdata:/var/lib/postgresql/data
+
+volumes:
+  kopiyoo_pgdata:
