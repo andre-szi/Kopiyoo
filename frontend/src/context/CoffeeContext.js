@@ -74,7 +74,21 @@ export function CoffeeProvider({ children }) {
               setCurrentUser(data.data);
               localStorage.setItem('gayo_user', JSON.stringify(data.data));
               // Also sync orders from backend when authenticated
-              if (data.data.role === 'customer') {
+              if (data.data.role === 'admin') {
+                fetch(`${API_BASE_URL}/orders?limit=100`, {
+                  headers: { 'Authorization': `Bearer ${savedToken}` }
+                })
+                  .then(r => r.json())
+                  .then(ordRes => {
+                    const rawList = ordRes.data?.items || ordRes.data;
+                    if (isMounted && ordRes.success && Array.isArray(rawList)) {
+                      const normalized = rawList.map(normalizeBackendOrder);
+                      setOrders(normalized);
+                      saveToStorage('gayo_orders', normalized);
+                    }
+                  })
+                  .catch(() => {});
+              } else if (data.data.role === 'customer') {
                 fetch(`${API_BASE_URL}/orders/my-orders`, {
                   headers: { 'Authorization': `Bearer ${savedToken}` }
                 })
@@ -195,6 +209,7 @@ export function CoffeeProvider({ children }) {
           loggedIn: true,
           timestamp: Date.now()
         });
+        await fetchAllOrders(jwtToken);
       } else {
         await fetchMyOrders(jwtToken);
       }
@@ -423,6 +438,27 @@ export function CoffeeProvider({ children }) {
     return orders;
   };
 
+  const fetchAllOrders = async (customToken) => {
+    const authToken = customToken || token || (typeof window !== 'undefined' ? (localStorage.getItem('gayo_token') || localStorage.getItem('token')) : null);
+    if (!authToken) return orders;
+    try {
+      const res = await fetch(`${API_BASE_URL}/orders?limit=100`, {
+        headers: { 'Authorization': `Bearer ${authToken}` }
+      });
+      const data = await res.json();
+      const rawList = data.data?.items || data.data;
+      if (res.ok && data.success && Array.isArray(rawList)) {
+        const normalized = rawList.map(normalizeBackendOrder);
+        setOrders(normalized);
+        saveToStorage('gayo_orders', normalized);
+        return normalized;
+      }
+    } catch (e) {
+      console.warn('Failed to fetch all orders for admin:', e);
+    }
+    return orders;
+  };
+
   const createOrder = async ({
     shippingAddress,
     customerName,
@@ -585,11 +621,29 @@ export function CoffeeProvider({ children }) {
     saveToStorage('gayo_orders', updated);
   };
 
-  const updateOrderStatus = (orderId, newStatus) => {
+  const updateOrderStatus = async (orderId, newStatus) => {
+    const targetOrder = orders.find(ord => ord.id === orderId || ord.dbId === orderId || ord.orderNumber === orderId);
+    const authToken = token || (typeof window !== 'undefined' ? (localStorage.getItem('gayo_token') || localStorage.getItem('token')) : null);
+
+    if (authToken && targetOrder) {
+      try {
+        await fetch(`${API_BASE_URL}/orders/${targetOrder.dbId || targetOrder.id}/status`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`
+          },
+          body: JSON.stringify({ status: newStatus })
+        });
+      } catch (e) {
+        console.warn('Backend updateOrderStatus failed, updating local state', e);
+      }
+    }
+
     const updated = orders.map(ord => {
-      if (ord.id === orderId) {
-        let paymentStatus = ord.payment.status;
-        let paidAt = ord.payment.paidAt;
+      if (ord.id === orderId || ord.dbId === orderId || ord.orderNumber === orderId) {
+        let paymentStatus = ord.payment?.status || ord.paymentStatus || 'Pending';
+        let paidAt = ord.payment?.paidAt || ord.paidAt || null;
         if (newStatus !== 'Menunggu Pembayaran' && paymentStatus === 'Pending') {
           paymentStatus = 'Paid';
           paidAt = new Date().toISOString();
@@ -597,6 +651,8 @@ export function CoffeeProvider({ children }) {
         return {
           ...ord,
           status: newStatus,
+          paymentStatus,
+          paidAt,
           payment: { ...ord.payment, status: paymentStatus, paidAt }
         };
       }
@@ -646,6 +702,60 @@ export function CoffeeProvider({ children }) {
   const completeOrder = (orderId) => {
     updateOrderStatus(orderId, 'Selesai');
     showToast(`Terima kasih! Pesanan #${orderId} telah selesai.`);
+  };
+
+  const cancelOrder = async (orderId) => {
+    const targetOrder = orders.find(ord => ord.id === orderId || ord.dbId === orderId || ord.orderNumber === orderId);
+    const authToken = token || (typeof window !== 'undefined' ? (localStorage.getItem('gayo_token') || localStorage.getItem('token')) : null);
+
+    if (authToken && targetOrder) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/orders/${targetOrder.dbId || targetOrder.id}/cancel`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showToast(data.message || 'Gagal membatalkan pesanan.', 'error');
+          return false;
+        }
+      } catch (e) {
+        console.warn('Backend cancelOrder request failed, updating local state', e);
+      }
+    }
+
+    const updated = orders.map(ord => {
+      if (ord.id === orderId || ord.dbId === orderId || ord.orderNumber === orderId) {
+        return {
+          ...ord,
+          status: 'Dibatalkan',
+          paymentStatus: 'Failed',
+          payment: {
+            ...ord.payment,
+            status: 'Failed'
+          }
+        };
+      }
+      return ord;
+    });
+    setOrders(updated);
+    saveToStorage('gayo_orders', updated);
+
+    // Restore local coffee stocks
+    if (targetOrder?.items?.length) {
+      const restoredCoffees = coffees.map(c => {
+        const matched = targetOrder.items.find(it => it.coffeeId === c.id);
+        if (matched) {
+          return { ...c, stock: c.stock + matched.quantity };
+        }
+        return c;
+      });
+      setCoffees(restoredCoffees);
+      saveToStorage('gayo_coffees', restoredCoffees);
+    }
+
+    showToast(`Pesanan #${orderId} berhasil dibatalkan.`, 'info');
+    return true;
   };
 
   // Product CRUD (Admin)
@@ -819,11 +929,13 @@ export function CoffeeProvider({ children }) {
         // Orders
         orders,
         fetchMyOrders,
+        fetchAllOrders,
         createOrder,
         updateOrderPaymentInfo,
         updateOrderStatus,
         payOrder,
         completeOrder,
+        cancelOrder,
 
         // Reviews & Wishlist
         reviews,

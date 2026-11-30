@@ -34,7 +34,7 @@ export default function AuthPage() {
       if (currentUser.role === 'admin') {
         router.push('/admin');
       } else {
-        router.push('/dashboard');
+        router.push('/');
       }
     }
   }, [currentUser, router]);
@@ -70,7 +70,7 @@ export default function AuthPage() {
           if (res.role === 'admin') {
             router.push('/admin');
           } else {
-            router.push('/dashboard');
+            router.push('/');
           }
         } else {
           setErrorMessage(res.message || 'Pendaftaran gagal. Periksa kembali data Anda.');
@@ -82,7 +82,7 @@ export default function AuthPage() {
           if (res.role === 'admin') {
             router.push('/admin');
           } else {
-            router.push('/dashboard');
+            router.push('/');
           }
         } else {
           setErrorMessage(res.message || 'Email atau kata sandi tidak sesuai.');
@@ -110,7 +110,7 @@ export default function AuthPage() {
         const res = await login('budi@mahasiswa.id', 'customer123');
         setIsLoading(false);
         if (res.success) {
-          router.push('/dashboard');
+          router.push('/');
         } else {
           setErrorMessage(res.message || 'Login demo customer gagal.');
         }

@@ -43,6 +43,7 @@ export default function AdminDashboardPage() {
     coffees,
     categories,
     orders,
+    fetchAllOrders,
     currentUser,
     isAdminAuthenticated,
     updateOrderStatus,
@@ -53,12 +54,14 @@ export default function AdminDashboardPage() {
     showToast
   } = useCoffee();
 
-  // Protect admin route
+  // Protect admin route & fetch latest orders
   useEffect(() => {
     if (!currentUser || currentUser.role !== 'admin' || !isAdminAuthenticated()) {
       router.push('/admin/login');
+    } else {
+      fetchAllOrders();
     }
-  }, [currentUser, isAdminAuthenticated, router]);
+  }, [currentUser?.id, isAdminAuthenticated, router]);
 
   // Tab State: 'crud' (Dashboard CRUD Barang User), 'pipeline' (Pesanan & Omzet), 'compare' (Perbandingan Dashboard)
   const [activeTab, setActiveTab] = useState('crud');

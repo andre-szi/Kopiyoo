@@ -18,7 +18,8 @@ import {
   ShoppingBag,
   ArrowRight,
   RefreshCw,
-  Loader2
+  Loader2,
+  XCircle
 } from 'lucide-react';
 import { useCoffee } from '@/context/CoffeeContext';
 import GuestPrompt from '@/components/GuestPrompt';
@@ -31,6 +32,7 @@ export default function OrdersPage() {
     updateOrderPaymentInfo,
     payOrder,
     completeOrder,
+    cancelOrder,
     setActiveProductModal,
     coffees,
     showToast,
@@ -42,6 +44,8 @@ export default function OrdersPage() {
   const [payingOrderId, setPayingOrderId] = useState(null);
   const [loadingSnapOrderId, setLoadingSnapOrderId] = useState(null);
   const [checkingOrderId, setCheckingOrderId] = useState(null);
+  const [confirmCancelOrderId, setConfirmCancelOrderId] = useState(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState(null);
 
   useEffect(() => {
     if (currentUser?.role === 'customer') {
@@ -183,6 +187,19 @@ export default function OrdersPage() {
         return <span className="status-badge status-badge-shipped"><Truck size={12} /> Dalam Pengiriman</span>;
       case 'Selesai':
         return <span className="status-badge status-badge-completed"><CheckCircle size={12} /> Pesanan Selesai</span>;
+      case 'Dibatalkan':
+        return (
+          <span
+            className="status-badge"
+            style={{
+              background: 'rgba(239, 68, 68, 0.15)',
+              color: '#fca5a5',
+              border: '1px solid rgba(239, 68, 68, 0.35)'
+            }}
+          >
+            <XCircle size={12} /> Dibatalkan
+          </span>
+        );
       default:
         return <span className="status-badge">{status}</span>;
     }
@@ -301,7 +318,25 @@ export default function OrdersPage() {
                   </div>
                 </div>
 
-                {/* 5-Stage Visual Progress Bar */}
+                {/* 5-Stage Visual Progress Bar OR Cancelled Notice */}
+                {order.status === 'Dibatalkan' ? (
+                  <div
+                    style={{
+                      padding: '12px 16px',
+                      borderRadius: 12,
+                      background: 'rgba(239, 68, 68, 0.08)',
+                      border: '1px solid rgba(239, 68, 68, 0.25)',
+                      color: '#fca5a5',
+                      fontSize: '0.84rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10
+                    }}
+                  >
+                    <XCircle size={16} color="#ef4444" style={{ flexShrink: 0 }} />
+                    <span>Pesanan ini telah dibatalkan sebelum pembayaran diselesaikan. Stok kopi telah dikembalikan.</span>
+                  </div>
+                ) : (
                 <div style={{ padding: '0 10px' }}>
                   <div className="timeline-track">
                     <div className="timeline-line" />
@@ -337,6 +372,7 @@ export default function OrdersPage() {
                     })}
                   </div>
                 </div>
+                )}
 
                 {/* Order Items */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, background: 'rgba(255, 255, 255, 0.02)', padding: 14, borderRadius: 12 }}>
@@ -411,6 +447,19 @@ export default function OrdersPage() {
                             {checkingOrderId === (order.orderNumber || order.id) ? 'Mengecek...' : 'Cek Status Pembayaran'}
                           </span>
                         </button>
+                        <button
+                          onClick={() => setConfirmCancelOrderId(order.id)}
+                          className="btn btn-secondary btn-sm"
+                          style={{
+                            padding: '8px 14px',
+                            borderColor: 'rgba(239, 68, 68, 0.35)',
+                            background: 'rgba(239, 68, 68, 0.08)',
+                            color: '#fca5a5'
+                          }}
+                        >
+                          <XCircle size={14} />
+                          <span>Batalkan Pesanan</span>
+                        </button>
                       </>
                     )}
 
@@ -450,6 +499,71 @@ export default function OrdersPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI BATALKAN PESANAN */}
+      {confirmCancelOrderId && (
+        <div className="modal-backdrop" onClick={() => setConfirmCancelOrderId(null)} style={{ zIndex: 1200 }}>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel-heavy"
+            style={{
+              maxWidth: 420,
+              width: '100%',
+              borderRadius: 20,
+              padding: 28,
+              textAlign: 'center',
+              border: '1px solid rgba(239, 68, 68, 0.35)'
+            }}
+          >
+            <div
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: '50%',
+                background: 'rgba(239, 68, 68, 0.15)',
+                color: '#ef4444',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 14px'
+              }}
+            >
+              <XCircle size={30} />
+            </div>
+            <h3 style={{ fontSize: '1.25rem', color: '#fcf9f2', marginBottom: 8 }}>
+              Batalkan Pesanan?
+            </h3>
+            <p style={{ fontSize: '0.86rem', color: '#d1c7bc', marginBottom: 22, lineHeight: 1.5 }}>
+              Apakah Anda yakin ingin membatalkan pesanan <strong style={{ color: '#fbbf24' }}>#{confirmCancelOrderId}</strong>? Tindakan ini tidak dapat diurungkan.
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                onClick={() => setConfirmCancelOrderId(null)}
+                disabled={cancellingOrderId === confirmCancelOrderId}
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+              >
+                Kembali
+              </button>
+              <button
+                onClick={async () => {
+                  setCancellingOrderId(confirmCancelOrderId);
+                  await cancelOrder(confirmCancelOrderId);
+                  setCancellingOrderId(null);
+                  setConfirmCancelOrderId(null);
+                }}
+                disabled={cancellingOrderId === confirmCancelOrderId}
+                className="btn btn-danger"
+                style={{ flex: 1 }}
+              >
+                {cancellingOrderId === confirmCancelOrderId ? 'Membatalkan...' : 'Ya, Batalkan'}
+              </button>
+            </div>
+          </motion.div>
         </div>
       )}
 

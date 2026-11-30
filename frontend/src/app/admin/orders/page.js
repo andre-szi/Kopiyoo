@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShoppingBag,
   Search,
@@ -14,7 +14,13 @@ import {
 import { useCoffee } from '@/context/CoffeeContext';
 
 export default function AdminOrdersPage() {
-  const { orders, updateOrderStatus } = useCoffee();
+  const { orders, fetchAllOrders, updateOrderStatus, currentUser } = useCoffee();
+
+  useEffect(() => {
+    if (currentUser?.role === 'admin') {
+      fetchAllOrders();
+    }
+  }, [currentUser?.id]);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -67,6 +73,7 @@ export default function AdminOrdersPage() {
             <option value="Diproses">Diproses</option>
             <option value="Dikirim">Dikirim</option>
             <option value="Selesai">Selesai</option>
+            <option value="Dibatalkan">Dibatalkan</option>
           </select>
         </div>
       </div>
@@ -146,6 +153,7 @@ export default function AdminOrdersPage() {
                     <option value="Diproses">Diproses (Roasting & Grinding)</option>
                     <option value="Dikirim">Dikirim ke Kurir</option>
                     <option value="Selesai">Selesai Diterima</option>
+                    <option value="Dibatalkan">Dibatalkan</option>
                   </select>
                 </td>
               </tr>
