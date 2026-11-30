@@ -55,6 +55,15 @@ class OrderController {
       next(error);
     }
   }
+
+  async cancelOrder(req, res, next) {
+    try {
+      const updated = await orderService.cancelOrder(req.params.id, req.user);
+      return successResponse(res, 'Pesanan berhasil dibatalkan', updated, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new OrderController();

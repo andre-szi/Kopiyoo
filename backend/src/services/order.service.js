@@ -216,7 +216,11 @@ class OrderService {
   }
 
   async updateOrderStatus(orderId, newStatus) {
-    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    const order = await prisma.order.findFirst({
+      where: {
+        OR: [{ id: orderId }, { orderNumber: orderId }]
+      }
+    });
     if (!order) {
       const error = new Error('Pesanan tidak ditemukan.');
       error.statusCode = 404;
@@ -232,7 +236,7 @@ class OrderService {
     }
 
     return prisma.order.update({
-      where: { id: orderId },
+      where: { id: order.id },
       data: updateData,
       include: { items: true }
     });
@@ -261,6 +265,60 @@ class OrderService {
       },
       include: { items: true }
     });
+  }
+
+  async cancelOrder(orderId, user) {
+    const order = await prisma.order.findFirst({
+      where: {
+        OR: [{ id: orderId }, { orderNumber: orderId }]
+      },
+      include: { items: true }
+    });
+
+    if (!order) {
+      const error = new Error('Pesanan tidak ditemukan.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (user.role !== 'admin' && order.userId !== user.id) {
+      const error = new Error('Akses ditolak untuk membatalkan pesanan ini.');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (order.status !== 'Menunggu Pembayaran' || order.paymentStatus === 'Paid') {
+      const error = new Error('Pesanan yang sudah dibayar atau diproses tidak dapat dibatalkan.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const updatedOrder = await prisma.$transaction(async (tx) => {
+      const cancelled = await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: 'Dibatalkan',
+          paymentStatus: 'Failed'
+        },
+        include: { items: true }
+      });
+
+      // Restore product stocks
+      for (const item of order.items) {
+        if (item.coffeeId) {
+          await tx.coffee.update({
+            where: { id: item.coffeeId },
+            data: {
+              stock: { increment: item.quantity }
+            }
+          });
+        }
+      }
+
+      return cancelled;
+    });
+
+    return updatedOrder;
   }
 }
 

@@ -15,6 +15,7 @@ router.use(authenticate);
 router.post('/', validate(createOrderSchema), orderController.createOrder);
 router.get('/my-orders', orderController.getUserOrders);
 router.post('/:id/pay', orderController.payOrder);
+router.post('/:id/cancel', orderController.cancelOrder);
 
 // Admin endpoints
 router.get('/', authorize('admin'), orderController.getAllOrders);
