@@ -116,7 +116,54 @@ const createOrderSchema = z.object({
     customerPhone: z.string().optional(),
     courier: z.string().optional().default('JNE Reguler'),
     shippingCost: z.number().int().nonnegative().optional().default(18000),
-    paymentMethod: z.string().optional().default('QRIS')
+    paymentMethod: z.string().optional().default('QRIS'),
+    discountAmount: z.number().int().nonnegative().optional().default(0),
+    totalAmount: z.number().int().nonnegative().optional(),
+    items: z.array(
+      z.object({
+        coffeeId: z.string().optional().nullable(),
+        name: z.string().min(1),
+        grindSize: z.string().optional().default('Biji Utuh'),
+        weight: z.number().int().positive().optional().default(200),
+        quantity: z.number().int().positive(),
+        price: z.number().int().nonnegative(),
+        image: z.string().optional().nullable()
+      })
+    ).optional()
+  })
+});
+
+// Payment Schemas
+const createSnapPaymentSchema = z.object({
+  body: z.object({
+    orderId: z.string().min(1, 'orderId wajib diisi'),
+    grossAmount: z.coerce.number().int().positive('grossAmount harus lebih dari 0'),
+    items: z.array(
+      z.object({
+        id: z.string().optional(),
+        coffeeId: z.string().optional().nullable(),
+        name: z.string().min(1),
+        price: z.coerce.number().int(),
+        quantity: z.coerce.number().int().positive()
+      })
+    ).optional().default([]),
+    customerDetails: z.object({
+      first_name: z.string().optional(),
+      last_name: z.string().optional(),
+      email: z.string().email('Format email tidak valid').optional().or(z.literal('')),
+      phone: z.string().optional()
+    }).optional(),
+    customerName: z.string().optional(),
+    customerEmail: z.string().email('Format customerEmail tidak valid').optional().or(z.literal(''))
+  })
+});
+
+const qrisPaymentSchema = z.object({
+  body: z.object({
+    orderId: z.string().min(1, 'orderId wajib diisi'),
+    grossAmount: z.coerce.number().int().positive('grossAmount harus lebih dari 0'),
+    customerName: z.string().optional(),
+    customerEmail: z.string().email('Format customerEmail tidak valid').optional().or(z.literal(''))
   })
 });
 
@@ -156,5 +203,7 @@ module.exports = {
   updateCartQuantitySchema,
   createOrderSchema,
   updateOrderStatusSchema,
+  createSnapPaymentSchema,
+  qrisPaymentSchema,
   reviewSchema
 };

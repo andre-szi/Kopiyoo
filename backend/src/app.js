@@ -6,19 +6,31 @@ const { errorHandler, notFoundHandler } = require('./middlewares/error.middlewar
 
 const app = express();
 
-// CORS Configuration (Allow frontend origin)
+// CORS Configuration (Allow frontend origin, including Vercel deployments)
+const envOrigins = (config.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 const allowedOrigins = [
-  config.CORS_ORIGIN,
-  'http://localhost:3000',
-  'http://127.0.0.1:3000'
-].filter(Boolean);
+  ...new Set([
+    ...envOrigins,
+    'http://localhost:3000',
+    'http://127.0.0.1:3000'
+  ])
+];
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      // allow requests with no origin (like mobile apps, curl, or server-side requests)
+      // allow requests with no origin (like mobile apps, curl, Midtrans webhooks, or server-side requests)
       if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin) || config.NODE_ENV === 'development') {
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (
+        allowedOrigins.includes(normalizedOrigin) ||
+        normalizedOrigin.endsWith('.vercel.app') ||
+        config.NODE_ENV === 'development'
+      ) {
         return callback(null, true);
       }
       return callback(new Error('Not allowed by CORS'));

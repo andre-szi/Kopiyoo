@@ -6,5 +6,6 @@ module.exports = {
   DATABASE_URL: process.env.DATABASE_URL,
   JWT_SECRET: process.env.JWT_SECRET || 'kopiyoo_default_secret_key_change_in_production',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '1d',
-  CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:3000'
+  CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  MIDTRANS_SERVER_KEY: process.env.MIDTRANS_SERVER_KEY || ''
 };

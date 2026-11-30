@@ -8,7 +8,10 @@ class OrderService {
     customerPhone,
     courier = 'JNE Reguler',
     shippingCost = 18000,
-    paymentMethod = 'QRIS'
+    paymentMethod = 'QRIS',
+    items: payloadItems = null,
+    discountAmount = 0,
+    totalAmount: payloadTotalAmount = null
   }) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
@@ -17,24 +20,71 @@ class OrderService {
       throw error;
     }
 
-    const cart = await cartService.getOrCreateCart(userId);
-    if (!cart.items || cart.items.length === 0) {
-      const error = new Error('Keranjang belanja kosong. Silakan pilih produk terlebih dahulu.');
-      error.statusCode = 400;
-      throw error;
-    }
+    const usePayloadItems = Array.isArray(payloadItems) && payloadItems.length > 0;
+    let cart = null;
+    let orderItemsInput = [];
+    const coffeeMap = new Map();
 
-    // Verify stock and prepare order items
-    for (const item of cart.items) {
-      if (item.coffee.stock < item.quantity) {
-        const error = new Error(`Stok untuk kopi "${item.coffee.name}" tidak mencukupi (sisa ${item.coffee.stock}).`);
+    if (usePayloadItems) {
+      const coffeeIds = [...new Set(payloadItems.map((i) => i.coffeeId).filter(Boolean))];
+      if (coffeeIds.length > 0) {
+        const dbCoffees = await prisma.coffee.findMany({
+          where: { id: { in: coffeeIds } }
+        });
+        dbCoffees.forEach((c) => coffeeMap.set(c.id, c));
+      }
+
+      for (const item of payloadItems) {
+        const dbCoffee = item.coffeeId ? coffeeMap.get(item.coffeeId) : null;
+        if (dbCoffee && dbCoffee.stock < item.quantity) {
+          const error = new Error(`Stok untuk kopi "${dbCoffee.name}" tidak mencukupi (sisa ${dbCoffee.stock}).`);
+          error.statusCode = 400;
+          throw error;
+        }
+        orderItemsInput.push({
+          coffeeId: dbCoffee ? dbCoffee.id : null,
+          name: item.name || dbCoffee?.name || 'Kopi Gayo',
+          grindSize: item.grindSize || 'Biji Utuh',
+          weight: item.weight || 200,
+          quantity: item.quantity,
+          price: item.price,
+          image: item.image || dbCoffee?.image || null
+        });
+      }
+    } else {
+      cart = await cartService.getOrCreateCart(userId);
+      if (!cart.items || cart.items.length === 0) {
+        const error = new Error('Keranjang belanja kosong. Silakan pilih produk terlebih dahulu.');
         error.statusCode = 400;
         throw error;
       }
+
+      for (const item of cart.items) {
+        if (item.coffee.stock < item.quantity) {
+          const error = new Error(`Stok untuk kopi "${item.coffee.name}" tidak mencukupi (sisa ${item.coffee.stock}).`);
+          error.statusCode = 400;
+          throw error;
+        }
+        coffeeMap.set(item.coffeeId, item.coffee);
+        orderItemsInput.push({
+          coffeeId: item.coffeeId,
+          name: item.coffee.name,
+          grindSize: item.grindSize,
+          weight: item.weight,
+          quantity: item.quantity,
+          price: item.price,
+          image: item.coffee.image
+        });
+      }
     }
 
-    const totalAmount = cart.subtotal + shippingCost;
-    const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
+    const itemsSubtotal = orderItemsInput.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const computedTotal = Math.max(0, itemsSubtotal - (discountAmount || 0) + shippingCost);
+    const totalAmount = typeof payloadTotalAmount === 'number' && payloadTotalAmount > 0
+      ? payloadTotalAmount
+      : computedTotal;
+
+    const orderNumber = `ORD-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
     const courierCode = courier.split(' ')[0] || 'GAYO';
     const trackingNumber = `GAYO-${courierCode}-${Math.floor(10000000 + Math.random() * 90000000)}`;
 
@@ -58,15 +108,7 @@ class OrderService {
           paymentStatus: 'Pending',
           transactionId: `TRX-${Date.now().toString().slice(-8)}`,
           items: {
-            create: cart.items.map((item) => ({
-              coffeeId: item.coffeeId,
-              name: item.coffee.name,
-              grindSize: item.grindSize,
-              weight: item.weight,
-              quantity: item.quantity,
-              price: item.price,
-              image: item.coffee.image
-            }))
+            create: orderItemsInput
           }
         },
         include: {
@@ -74,20 +116,24 @@ class OrderService {
         }
       });
 
-      // 2. Deduct stock for each coffee
-      for (const item of cart.items) {
-        await tx.coffee.update({
-          where: { id: item.coffeeId },
-          data: {
-            stock: { decrement: item.quantity }
-          }
-        });
+      // 2. Deduct stock for each coffee present in DB
+      for (const item of orderItemsInput) {
+        if (item.coffeeId) {
+          await tx.coffee.update({
+            where: { id: item.coffeeId },
+            data: {
+              stock: { decrement: item.quantity }
+            }
+          });
+        }
       }
 
-      // 3. Clear cart
-      await tx.cartItem.deleteMany({
-        where: { cartId: cart.id }
-      });
+      // 3. Clear DB cart if order was created from DB cart
+      if (cart?.id) {
+        await tx.cartItem.deleteMany({
+          where: { cartId: cart.id }
+        });
+      }
 
       return newOrder;
     });

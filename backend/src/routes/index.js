@@ -4,6 +4,7 @@ const categoryRoutes = require('./category.routes');
 const coffeeRoutes = require('./coffee.routes');
 const cartRoutes = require('./cart.routes');
 const orderRoutes = require('./order.routes');
+const paymentRoutes = require('./payment.routes');
 const reviewRoutes = require('./review.routes');
 const reportRoutes = require('./report.routes');
 
@@ -24,6 +25,7 @@ router.use('/categories', categoryRoutes);
 router.use('/coffees', coffeeRoutes);
 router.use('/cart', cartRoutes);
 router.use('/orders', orderRoutes);
+router.use('/payment', paymentRoutes);
 router.use('/', reviewRoutes);
 router.use('/reports', reportRoutes);
 
