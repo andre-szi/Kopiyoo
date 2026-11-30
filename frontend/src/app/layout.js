@@ -1,4 +1,5 @@
 import './globals.css';
+import Script from 'next/script';
 import { CoffeeProvider } from '@/context/CoffeeContext';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
@@ -25,6 +26,11 @@ export default function RootLayout({ children }) {
           <ProductDetailModal />
           <Toast />
         </CoffeeProvider>
+        <Script
+          src="https://app.sandbox.midtrans.com/snap/snap.js"
+          data-client-key={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY}
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );

@@ -15,7 +15,10 @@ import {
   Smartphone,
   ArrowRight,
   Clock,
-  Coffee
+  Coffee,
+  RefreshCw,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 import { useCoffee } from '@/context/CoffeeContext';
 import GuestPrompt from '@/components/GuestPrompt';
@@ -25,22 +28,15 @@ export default function CheckoutPage() {
   const {
     cart,
     cartTotal,
+    cartDiscount,
     currentUser,
     createOrder,
+    updateOrderPaymentInfo,
     appliedCoupon,
-    directBuyItem
+    directBuyItem,
+    showToast,
+    API_BASE_URL
   } = useCoffee();
-
-  // Protect checkout - only logged in customers
-  if (!currentUser || currentUser.role === 'admin') {
-    return (
-      <GuestPrompt 
-        title="Login Customer Diperlukan"
-        message="Anda harus login sebagai customer untuk melakukan checkout pembelian kopi"
-        showAdminOption={false}
-      />
-    );
-  }
 
   // Form Fields
   const [recipientName, setRecipientName] = useState(currentUser?.name || '');
@@ -57,9 +53,15 @@ export default function CheckoutPage() {
     { id: 'J&T Express', name: 'J&T Express (2-4 Hari)', cost: 16000 }
   ];
 
-  // Payment Method Selection
-  const [paymentMethod, setPaymentMethod] = useState('QRIS');
+  // Payment Method Selection (Midtrans Snap supports all options)
+  const [paymentMethod, setPaymentMethod] = useState('Midtrans Snap');
   const paymentMethods = [
+    {
+      id: 'Midtrans Snap',
+      name: 'Midtrans Payment Gateway (Semua Metode)',
+      desc: 'QRIS, Virtual Account (BCA, Mandiri, BNI, BRI), GoPay, ShopeePay & Minimarket',
+      icon: CreditCard
+    },
     {
       id: 'QRIS',
       name: 'QRIS (Semua E-Wallet & Mobile Banking)',
@@ -67,28 +69,39 @@ export default function CheckoutPage() {
       icon: QrCode
     },
     {
-      id: 'BCA Virtual Account',
-      name: 'BCA Virtual Account',
+      id: 'Virtual Account',
+      name: 'Virtual Account Bank (BCA / Mandiri / BNI / BRI)',
       desc: 'Nomor VA otomatis terverifikasi tanpa upload bukti',
       icon: Building2
     },
     {
-      id: 'Mandiri VA',
-      name: 'Mandiri Virtual Account',
-      desc: 'Pembayaran melalui Livin by Mandiri atau ATM',
-      icon: Building2
-    },
-    {
-      id: 'GoPay / OVO',
-      name: 'GoPay & E-Wallet Instan',
-      desc: 'Konfirmasi langsung dari aplikasi dompet digital',
+      id: 'E-Wallet / Minimarket',
+      name: 'E-Wallet & Gerai Minimarket (Alfamart / Indomaret)',
+      desc: 'Bayar lewat GoPay, ShopeePay, atau kasir minimarket terdekat',
       icon: Smartphone
     }
   ];
 
-  // Processing state
+  // Processing & Midtrans Snap states
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
+  const [snapToken, setSnapToken] = useState(null);
+  const [snapRedirectUrl, setSnapRedirectUrl] = useState(null);
+  const [paymentModalMessage, setPaymentModalMessage] = useState('');
+  const [checkingStatus, setCheckingStatus] = useState(false);
+
+  // Protect checkout - only logged in customers
+  if (!currentUser || currentUser.role === 'admin') {
+    return (
+      <GuestPrompt 
+        title="Login Customer Diperlukan"
+        message="Anda harus login sebagai customer untuk melakukan checkout pembelian kopi"
+        showAdminOption={false}
+      />
+    );
+  }
+
+  const paymentBaseUrl = (API_BASE_URL || 'http://localhost:5000/api/v1').replace(/\/v1\/?$/, '');
 
   const isDirect = Boolean(directBuyItem);
   const checkoutItems = isDirect ? [directBuyItem] : cart;
@@ -100,7 +113,100 @@ export default function CheckoutPage() {
   const shippingCost = checkoutItems.length > 0 ? selectedCourierObj.cost : 0;
   const grandTotal = itemsSubtotal + shippingCost;
 
-  const handlePlaceOrder = (e) => {
+  const syncPaymentStatusFromBackend = async (orderObj) => {
+    const targetId = orderObj.orderNumber || orderObj.id;
+    try {
+      const res = await fetch(`${paymentBaseUrl}/payment/status/${encodeURIComponent(targetId)}`);
+      const data = await res.json();
+
+      if (res.ok && data.success && data.data) {
+        const statusInfo = data.data;
+        setCompletedOrder(prev => prev ? {
+          ...prev,
+          status: statusInfo.status,
+          paymentStatus: statusInfo.paymentStatus,
+          paymentMethod: statusInfo.paymentMethod || prev.paymentMethod,
+          paidAt: statusInfo.paidAt,
+          payment: {
+            ...prev.payment,
+            method: statusInfo.paymentMethod || prev.payment?.method,
+            status: statusInfo.paymentStatus,
+            paidAt: statusInfo.paidAt
+          }
+        } : prev);
+
+        updateOrderPaymentInfo(orderObj.id, {
+          status: statusInfo.status,
+          paymentStatus: statusInfo.paymentStatus,
+          paymentMethod: statusInfo.paymentMethod,
+          paidAt: statusInfo.paidAt,
+          transactionId: statusInfo.transactionId
+        });
+
+        return statusInfo;
+      }
+    } catch (err) {
+      console.warn('Status sync error:', err);
+    }
+    return null;
+  };
+
+  const openSnapPopup = (token, orderObj, redirectUrl) => {
+    if (typeof window !== 'undefined' && window.snap && typeof window.snap.pay === 'function') {
+      window.snap.pay(token, {
+        onSuccess: async () => {
+          await syncPaymentStatusFromBackend(orderObj);
+          setPaymentModalMessage('Pembayaran Berhasil! Pesanan Anda telah dikonfirmasi dan segera diproses.');
+          showToast('Pembayaran Berhasil! Mengarahkan ke riwayat pesanan...', 'success');
+          setTimeout(() => {
+            router.push('/orders');
+          }, 1500);
+        },
+        onPending: async () => {
+          await syncPaymentStatusFromBackend(orderObj);
+          setPaymentModalMessage('Transaksi dibuat dan menunggu pembayaran. Anda dapat menyelesaikannya lewat Riwayat Pesanan.');
+          showToast('Menunggu pembayaran diselesaikan.', 'info');
+          setTimeout(() => {
+            router.push('/orders');
+          }, 1200);
+        },
+        onError: () => {
+          setPaymentModalMessage('Terjadi kesalahan saat memproses pembayaran. Anda dapat mencoba lagi atau melanjutkan dari Riwayat Pesanan.');
+          showToast('Pembayaran gagal diproses. Silakan coba lagi.', 'error');
+        },
+        onClose: () => {
+          setPaymentModalMessage('Popup pembayaran ditutup sebelum selesai. Anda dapat melanjutkan pembayaran sekarang atau dari halaman Riwayat Pesanan.');
+          showToast('Anda dapat melanjutkan pembayaran dari Riwayat Pesanan.', 'info');
+        }
+      });
+    } else if (redirectUrl) {
+      setPaymentModalMessage('Klik tombol "Lanjutkan Pembayaran" atau buka halaman pembayaran Midtrans untuk menyelesaikan transaksi.');
+    }
+  };
+
+  const handleCheckPaymentStatus = async () => {
+    if (!completedOrder) return;
+    setCheckingStatus(true);
+    const statusInfo = await syncPaymentStatusFromBackend(completedOrder);
+    setCheckingStatus(false);
+
+    if (!statusInfo) {
+      showToast('Gagal memeriksa status pembayaran.', 'error');
+      return;
+    }
+
+    if (statusInfo.isPaid || statusInfo.paymentStatus === 'Paid') {
+      setPaymentModalMessage('Pembayaran Berhasil! Status pesanan telah diperbarui menjadi Dikonfirmasi.');
+      showToast('Pembayaran Berhasil! Pesanan Anda siap diproses.', 'success');
+    } else if (statusInfo.paymentStatus === 'Failed') {
+      setPaymentModalMessage('Pembayaran dibatalkan atau kedaluwarsa.');
+      showToast('Pembayaran dibatalkan atau kedaluwarsa.', 'error');
+    } else {
+      showToast('Pembayaran masih Menunggu Pembayaran. Silakan selesaikan pembayaran di Midtrans.', 'info');
+    }
+  };
+
+  const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (checkoutItems.length === 0) {
       router.push('/marketplace');
@@ -108,21 +214,75 @@ export default function CheckoutPage() {
     }
 
     setIsSubmitting(true);
+    setSnapToken(null);
+    setSnapRedirectUrl(null);
+    setPaymentModalMessage('');
 
-    setTimeout(() => {
-      const fullAddress = `${recipientName} (${recipientPhone}) - ${shippingAddress}. Catatan: ${notes || 'Tidak ada'}`;
-      const newOrder = createOrder({
-        shippingAddress: fullAddress,
-        courier: selectedCourier,
-        shippingCost,
-        paymentMethod,
-        items: checkoutItems,
-        isDirect
+    const fullAddress = `${recipientName} (${recipientPhone}) - ${shippingAddress}. Catatan: ${notes || 'Tidak ada'}`;
+    const newOrder = await createOrder({
+      shippingAddress: fullAddress,
+      customerName: recipientName,
+      customerPhone: recipientPhone,
+      courier: selectedCourier,
+      shippingCost,
+      paymentMethod,
+      items: checkoutItems,
+      isDirect,
+      discountAmount: isDirect ? 0 : cartDiscount,
+      totalAmount: grandTotal
+    });
+
+    if (!newOrder) {
+      setIsSubmitting(false);
+      return;
+    }
+
+    try {
+      const paymentRes = await fetch(`${paymentBaseUrl}/payment/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: newOrder.orderNumber || newOrder.id,
+          grossAmount: newOrder.totalAmount,
+          items: (newOrder.items || checkoutItems).map((it, idx) => ({
+            id: it.coffeeId || `ITEM-${idx + 1}`,
+            name: it.name || it.coffee?.name || 'Kopi Gayo',
+            price: it.price,
+            quantity: it.quantity
+          })),
+          customerDetails: {
+            first_name: recipientName || currentUser?.name || 'Pelanggan Kopiyoo',
+            email: currentUser?.email || 'customer@kopigayo.id',
+            phone: recipientPhone || currentUser?.phone || ''
+          }
+        })
       });
 
+      const paymentData = await paymentRes.json();
+      setIsSubmitting(false);
+
+      if (!paymentRes.ok || !paymentData.success || !paymentData.data?.snapToken) {
+        setCompletedOrder(newOrder);
+        setPaymentModalMessage(paymentData.message || 'Gagal menyiapkan popup Midtrans Snap. Anda dapat mencoba lagi dari Riwayat Pesanan.');
+        showToast(paymentData.message || 'Gagal memulai pembayaran Midtrans.', 'error');
+        return;
+      }
+
+      const { snapToken: token, redirectUrl } = paymentData.data;
+      setSnapToken(token);
+      setSnapRedirectUrl(redirectUrl);
+      const updatedOrder = { ...newOrder, snapToken: token, snapRedirectUrl: redirectUrl };
+      setCompletedOrder(updatedOrder);
+      updateOrderPaymentInfo(newOrder.id, { snapToken: token, snapRedirectUrl: redirectUrl });
+
+      openSnapPopup(token, updatedOrder, redirectUrl);
+    } catch (err) {
+      console.error('Midtrans Snap create error:', err);
       setIsSubmitting(false);
       setCompletedOrder(newOrder);
-    }, 1000);
+      setPaymentModalMessage('Gagal menghubungi server pembayaran Midtrans. Anda dapat melanjutkan pembayaran dari Riwayat Pesanan.');
+      showToast('Gagal menghubungi server pembayaran Midtrans.', 'error');
+    }
   };
 
   return (
@@ -453,16 +613,21 @@ export default function CheckoutPage() {
             </div>
 
             <h2 className="font-serif" style={{ fontSize: '1.6rem', color: '#fcf9f2', marginBottom: 8 }}>
-              Pesanan Berhasil Dibuat!
+              {completedOrder.payment?.status === 'Paid' ? 'Pembayaran Berhasil!' : 'Pesanan Berhasil Dibuat!'}
             </h2>
             <p style={{ color: '#fbbf24', fontSize: '0.95rem', fontWeight: 700, marginBottom: 4 }}>
-              ID Pesanan: #{completedOrder.id}
+              ID Pesanan: #{completedOrder.orderNumber || completedOrder.id}
             </p>
             <p style={{ color: '#9ca3af', fontSize: '0.85rem', marginBottom: 20 }}>
-              Status Saat Ini: <span className="status-badge status-badge-pending">Menunggu Pembayaran</span>
+              Status Saat Ini:{' '}
+              {completedOrder.payment?.status === 'Paid' ? (
+                <span className="status-badge status-badge-confirmed">Sudah Dibayar ({completedOrder.status})</span>
+              ) : (
+                <span className="status-badge status-badge-pending">{completedOrder.status || 'Menunggu Pembayaran'}</span>
+              )}
             </p>
 
-            {/* Simulated Payment Box */}
+            {/* Midtrans Snap Status & Summary Box */}
             <div
               style={{
                 background: 'rgba(28, 23, 19, 0.8)',
@@ -475,49 +640,90 @@ export default function CheckoutPage() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, fontSize: '0.85rem' }}>
                 <span style={{ color: '#9ca3af' }}>Metode Pembayaran:</span>
-                <span style={{ fontWeight: 700, color: '#fcf9f2' }}>{completedOrder.payment.method}</span>
+                <span style={{ fontWeight: 700, color: '#fcf9f2' }}>{completedOrder.payment?.method || 'Midtrans Snap'}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, fontSize: '0.85rem' }}>
-                <span style={{ color: '#9ca3af' }}>Total yang Harus Dibayar:</span>
+                <span style={{ color: '#9ca3af' }}>Total Tagihan:</span>
                 <span style={{ fontWeight: 800, color: '#f59e0b', fontSize: '1.05rem' }}>
                   Rp{completedOrder.totalAmount.toLocaleString('id-ID')}
                 </span>
               </div>
 
-              {completedOrder.payment.method === 'QRIS' ? (
-                <div style={{ textAlign: 'center', padding: '10px 0', borderTop: '1px dashed rgba(255, 255, 255, 0.1)', marginTop: 10 }}>
-                  <div style={{ fontSize: '0.78rem', color: '#9ca3af', marginBottom: 8 }}>
-                    Kode QRIS Pembayaran Resmi:
-                  </div>
-                  <div style={{ width: 140, height: 140, background: '#ffffff', borderRadius: 10, padding: 8, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <QrCode size={110} color="#120e09" />
-                  </div>
-                </div>
-              ) : (
-                <div style={{ padding: '8px 0', borderTop: '1px dashed rgba(255, 255, 255, 0.1)', marginTop: 8 }}>
-                  <div style={{ fontSize: '0.78rem', color: '#9ca3af' }}>Nomor Virtual Account:</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#86efac', letterSpacing: 1, marginTop: 4 }}>
-                    8809 1234 9820 1192
-                  </div>
-                </div>
-              )}
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: '12px 14px',
+                  borderRadius: 10,
+                  background: completedOrder.payment?.status === 'Paid'
+                    ? 'rgba(16, 185, 129, 0.12)'
+                    : 'rgba(245, 158, 11, 0.1)',
+                  border: completedOrder.payment?.status === 'Paid'
+                    ? '1px solid rgba(16, 185, 129, 0.35)'
+                    : '1px solid rgba(245, 158, 11, 0.3)',
+                  color: completedOrder.payment?.status === 'Paid' ? '#6ee7b7' : '#fef3c7',
+                  fontSize: '0.84rem',
+                  lineHeight: 1.5
+                }}
+              >
+                {paymentModalMessage || (
+                  completedOrder.payment?.status === 'Paid'
+                    ? 'Pembayaran Anda telah diverifikasi oleh Midtrans. Pesanan siap diproses!'
+                    : 'Silakan selesaikan pembayaran melalui jendela Midtrans Snap (QRIS, Virtual Account, E-Wallet, atau Minimarket).'
+                )}
+              </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 12 }}>
-              <button
-                onClick={() => router.push('/orders')}
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-              >
-                <span>Pantau Pesanan di Riwayat</span>
-                <ArrowRight size={16} />
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {completedOrder.payment?.status !== 'Paid' && (snapToken || snapRedirectUrl) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (snapToken && typeof window !== 'undefined' && window.snap) {
+                      openSnapPopup(snapToken, completedOrder, snapRedirectUrl);
+                    } else if (snapRedirectUrl) {
+                      window.open(snapRedirectUrl, '_blank', 'noopener,noreferrer');
+                    }
+                  }}
+                  className="btn btn-primary"
+                  style={{ width: '100%' }}
+                >
+                  <CreditCard size={16} />
+                  <span>Lanjutkan Pembayaran (Midtrans Snap)</span>
+                </button>
+              )}
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                {completedOrder.payment?.status !== 'Paid' && (
+                  <button
+                    type="button"
+                    onClick={handleCheckPaymentStatus}
+                    disabled={checkingStatus}
+                    className="btn btn-secondary"
+                    style={{ flex: 1, minWidth: 170 }}
+                  >
+                    <RefreshCw size={16} style={checkingStatus ? { animation: 'spin 1s linear infinite' } : undefined} />
+                    <span>{checkingStatus ? 'Mengecek...' : 'Cek Status Pembayaran'}</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => router.push('/orders')}
+                  className={completedOrder.payment?.status === 'Paid' ? 'btn btn-primary' : 'btn btn-secondary'}
+                  style={{ flex: 1, minWidth: 170 }}
+                >
+                  <span>Riwayat Pesanan</span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
             </div>
           </motion.div>
         </div>
       )}
 
       <style jsx>{`
+        @keyframes spin {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
+        }
         @media (max-width: 880px) {
           .checkout-layout {
             grid-template-columns: 1fr !important;

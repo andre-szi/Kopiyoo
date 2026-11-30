@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -16,7 +16,9 @@ import {
   ChevronRight,
   ShieldCheck,
   ShoppingBag,
-  ArrowRight
+  ArrowRight,
+  RefreshCw,
+  Loader2
 } from 'lucide-react';
 import { useCoffee } from '@/context/CoffeeContext';
 import GuestPrompt from '@/components/GuestPrompt';
@@ -25,11 +27,27 @@ export default function OrdersPage() {
   const {
     orders,
     currentUser,
+    fetchMyOrders,
+    updateOrderPaymentInfo,
     payOrder,
     completeOrder,
     setActiveProductModal,
-    coffees
+    coffees,
+    showToast,
+    API_BASE_URL
   } = useCoffee();
+
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState(null);
+  const [payingOrderId, setPayingOrderId] = useState(null);
+  const [loadingSnapOrderId, setLoadingSnapOrderId] = useState(null);
+  const [checkingOrderId, setCheckingOrderId] = useState(null);
+
+  useEffect(() => {
+    if (currentUser?.role === 'customer') {
+      fetchMyOrders();
+    }
+  }, [currentUser?.id]);
 
   // Protect orders page - only logged in customers
   if (!currentUser || currentUser.role === 'admin') {
@@ -42,9 +60,107 @@ export default function OrdersPage() {
     );
   }
 
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState(null);
-  const [payingOrderId, setPayingOrderId] = useState(null);
+  const paymentBaseUrl = (API_BASE_URL || 'http://localhost:5000/api/v1').replace(/\/v1\/?$/, '');
+
+  const handleCheckMidtransStatus = async (orderId, silent = false) => {
+    setCheckingOrderId(orderId);
+    try {
+      const res = await fetch(`${paymentBaseUrl}/payment/status/${encodeURIComponent(orderId)}`);
+      const data = await res.json();
+      if (res.ok && data.success && data.data) {
+        const statusInfo = data.data;
+        updateOrderPaymentInfo(orderId, {
+          status: statusInfo.status,
+          paymentStatus: statusInfo.paymentStatus,
+          paymentMethod: statusInfo.paymentMethod,
+          paidAt: statusInfo.paidAt,
+          transactionId: statusInfo.transactionId
+        });
+        if (!silent) {
+          if (statusInfo.isPaid || statusInfo.paymentStatus === 'Paid') {
+            showToast('Pembayaran berhasil dikonfirmasi! Status pesanan diperbarui menjadi Dikonfirmasi.', 'success');
+            setPayingOrderId(null);
+          } else if (statusInfo.paymentStatus === 'Failed') {
+            showToast('Transaksi dibatalkan atau kedaluwarsa.', 'error');
+          } else {
+            showToast('Status saat ini masih Menunggu Pembayaran.', 'info');
+          }
+        }
+        return statusInfo;
+      } else if (!silent) {
+        showToast(data.message || 'Gagal memeriksa status pembayaran.', 'error');
+      }
+    } catch (e) {
+      if (!silent) showToast('Gagal menghubungi server pembayaran.', 'error');
+    } finally {
+      setCheckingOrderId(null);
+    }
+    return null;
+  };
+
+  const handlePayWithSnap = async (order) => {
+    const orderKey = order.orderNumber || order.id;
+    setLoadingSnapOrderId(order.id);
+    try {
+      let token = order.snapToken;
+      let redirectUrl = order.snapRedirectUrl;
+
+      if (!token) {
+        const res = await fetch(`${paymentBaseUrl}/payment/create`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: orderKey,
+            grossAmount: order.totalAmount,
+            items: (order.items || []).map((it, idx) => ({
+              id: it.coffeeId || `ITEM-${idx + 1}`,
+              name: it.name || 'Kopi Gayo',
+              price: it.price,
+              quantity: it.quantity
+            })),
+            customerDetails: {
+              first_name: order.customerName || currentUser.name,
+              email: order.customerEmail || currentUser.email,
+              phone: order.customerPhone || currentUser.phone || ''
+            }
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.data?.snapToken) {
+          throw new Error(data.message || 'Gagal membuat transaksi Midtrans Snap.');
+        }
+        token = data.data.snapToken;
+        redirectUrl = data.data.redirectUrl;
+        updateOrderPaymentInfo(order.id, { snapToken: token, snapRedirectUrl: redirectUrl });
+      }
+
+      if (typeof window !== 'undefined' && window.snap && typeof window.snap.pay === 'function') {
+        window.snap.pay(token, {
+          onSuccess: async () => {
+            await handleCheckMidtransStatus(orderKey);
+          },
+          onPending: async () => {
+            await handleCheckMidtransStatus(orderKey, true);
+            showToast('Pembayaran berstatus pending. Klik "Cek Status Pembayaran" setelah selesai membayar.', 'info');
+          },
+          onError: () => {
+            showToast('Pembayaran gagal diproses. Silakan coba lagi.', 'error');
+          },
+          onClose: () => {
+            showToast('Popup pembayaran ditutup. Anda bisa melanjutkan pembayaran kapan saja.', 'info');
+          }
+        });
+      } else if (redirectUrl) {
+        window.open(redirectUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        setPayingOrderId(order.id);
+      }
+    } catch (err) {
+      showToast(err.message || 'Gagal membuka popup pembayaran Midtrans.', 'error');
+    } finally {
+      setLoadingSnapOrderId(null);
+    }
+  };
 
   // Filter orders for current user (or all if demo testing)
   const userOrders = orders.filter(ord => {
@@ -271,14 +387,31 @@ export default function OrdersPage() {
                   {/* Contextual Action Buttons */}
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     {order.status === 'Menunggu Pembayaran' && (
-                      <button
-                        onClick={() => setPayingOrderId(order.id)}
-                        className="btn btn-primary btn-sm"
-                        style={{ padding: '8px 16px' }}
-                      >
-                        <CreditCard size={14} />
-                        <span>Bayar Sekarang (Simulasi)</span>
-                      </button>
+                      <>
+                        <button
+                          onClick={() => handlePayWithSnap(order)}
+                          disabled={loadingSnapOrderId === order.id}
+                          className="btn btn-primary btn-sm"
+                          style={{ padding: '8px 16px' }}
+                        >
+                          <CreditCard size={14} />
+                          <span>{loadingSnapOrderId === order.id ? 'Memuat...' : 'Bayar Sekarang'}</span>
+                        </button>
+                        <button
+                          onClick={() => handleCheckMidtransStatus(order.orderNumber || order.id)}
+                          disabled={checkingOrderId === (order.orderNumber || order.id)}
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '8px 14px', borderColor: 'rgba(245, 158, 11, 0.35)', color: '#fbbf24' }}
+                        >
+                          <RefreshCw
+                            size={14}
+                            style={checkingOrderId === (order.orderNumber || order.id) ? { animation: 'spin 1s linear infinite' } : undefined}
+                          />
+                          <span>
+                            {checkingOrderId === (order.orderNumber || order.id) ? 'Mengecek...' : 'Cek Status Pembayaran'}
+                          </span>
+                        </button>
+                      </>
                     )}
 
                     {order.status === 'Dikirim' && (
@@ -320,7 +453,7 @@ export default function OrdersPage() {
         </div>
       )}
 
-      {/* MODAL SIMULASI PEMBAYARAN */}
+      {/* MODAL FALLBACK PEMBAYARAN MIDTRANS */}
       {payingOrderId && (
         <div className="modal-backdrop" style={{ zIndex: 1200 }}>
           <motion.div
@@ -330,34 +463,32 @@ export default function OrdersPage() {
             style={{ maxWidth: 460, width: '100%', borderRadius: 20, padding: 28, textAlign: 'center' }}
           >
             <h3 style={{ fontSize: '1.3rem', color: '#fcf9f2', marginBottom: 6 }}>
-              Simulasi Pembayaran Instan
+              Konfirmasi Pembayaran Midtrans
             </h3>
             <p style={{ fontSize: '0.85rem', color: '#9ca3af', marginBottom: 20 }}>
-              Konfirmasi pembayaran untuk pesanan #{payingOrderId}
+              Pesanan #{payingOrderId}
             </p>
 
-            <div style={{ background: '#ffffff', width: 140, height: 140, borderRadius: 12, padding: 10, margin: '0 auto 20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <QrCode size={110} color="#120e09" />
-            </div>
-
-            <p style={{ fontSize: '0.85rem', color: '#d1c7bc', marginBottom: 24 }}>
-              Klik tombol di bawah ini untuk mensimulasikan pembayaran berhasil. Status pesanan akan otomatis berubah menjadi <strong>Dikonfirmasi</strong>.
+            <p style={{ fontSize: '0.84rem', color: '#d1c7bc', marginBottom: 20 }}>
+              Setelah melakukan pembayaran melalui Midtrans Sandbox Simulator, klik <strong>Cek Status Pembayaran</strong> untuk sinkronisasi otomatis dengan database.
             </p>
 
-            <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button
                 onClick={() => setPayingOrderId(null)}
                 className="btn btn-secondary"
                 style={{ flex: 1 }}
               >
-                Batal
+                Tutup
               </button>
               <button
-                onClick={() => handlePayNow(payingOrderId)}
+                onClick={() => handleCheckMidtransStatus(payingOrderId)}
+                disabled={checkingOrderId === payingOrderId}
                 className="btn btn-primary"
                 style={{ flex: 1 }}
               >
-                Bayar Berhasil
+                <RefreshCw size={15} />
+                <span>{checkingOrderId === payingOrderId ? 'Mengecek...' : 'Cek Status Pembayaran'}</span>
               </button>
             </div>
           </motion.div>
