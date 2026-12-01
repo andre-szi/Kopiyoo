@@ -45,6 +45,21 @@ app.use(
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Custom Request Logger Middleware (Mencatat semua HTTP request ke Vercel Runtime Logs)
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const duration = Date.now() - start;
+    const logMessage = `[${new Date().toISOString()}] ${req.method} ${req.originalUrl} - Status: ${res.statusCode} (${duration}ms)`;
+    if (res.statusCode >= 400) {
+      console.error(logMessage);
+    } else {
+      console.log(logMessage);
+    }
+  });
+  next();
+});
+
 // Root welcome route
 app.get('/', (req, res) => {
   res.json({
